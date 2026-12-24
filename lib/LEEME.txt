@@ -1,6 +1,6 @@
 Copia local de las librerías, para que la app funcione sin conexión.
-Ya están aquí; si alguna faltara, la app la descarga de internet y todo
-sigue funcionando mientras haya conexión.
+La app solo usa estas copias: no descarga nada de otros servidores.
+Vienen de:
 
   leaflet.css     https://unpkg.com/leaflet@1.9.4/dist/leaflet.css
   leaflet.js      https://unpkg.com/leaflet@1.9.4/dist/leaflet.js
@@ -12,4 +12,4 @@ sigue funcionando mientras haya conexión.
                   y el recuerdo del viaje las incrusta dentro del HTML que genera.
 
 Los nombres deben ser exactamente esos. Para cambiar de versión, sustituye
-los archivos y actualiza también las direcciones del CDN en index.html.
+los archivos.

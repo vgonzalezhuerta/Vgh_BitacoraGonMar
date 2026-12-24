@@ -111,7 +111,7 @@ valor por defecto y no rompe nada.
         "label": "Pireo / Atenas",
         "when": "26 jun · 3 jul",
         "color": "#c0392b",
-        "image": "https://…"            // foto para el globo del mapa
+        "image": "data:image/jpeg;…"    // foto para el globo del mapa; las de una web no se cargan
       },
 
       "history": {

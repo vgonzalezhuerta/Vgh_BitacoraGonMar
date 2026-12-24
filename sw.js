@@ -1,7 +1,7 @@
 /* Bitácoras de viaje — service worker
    Guarda la app y sus librerías para que funcione sin conexión.
    Sube VERSION cada vez que cambies index.html. */
-const VERSION = 'bitacoras-v28';
+const VERSION = 'bitacoras-v29';
 const SHELL = [
   './',
   './index.html',
@@ -24,8 +24,8 @@ const SHELL = [
   './lib/fuentes/bebas-neue.woff2',
   './lib/fuentes/rye.woff2'
 ];
-// Librerías y tipografías: se guardan la primera vez que se cargan con conexión
-const EXTERNOS = ['unpkg.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'tile.openstreetmap.org'];
+// Lo único de fuera: las imágenes del mapa, que se guardan al verlas para tenerlas sin conexión
+const EXTERNOS = ['tile.openstreetmap.org'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION)
@@ -33,9 +33,10 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 
+// Solo borra sus propias cachés: en GitHub Pages el origen se comparte con otras apps.
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(ks => Promise.all(ks.filter(k => k.startsWith('bitacoras-') && k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -53,7 +54,7 @@ self.addEventListener('fetch', e => {
   const externo = EXTERNOS.some(h => url.hostname.endsWith(h));
 
   if (externo) {
-    // Librerías, tipografías y teselas del mapa: primero la caché, y se refresca por detrás
+    // Teselas del mapa: primero la caché, y se refresca por detrás
     e.respondWith(caches.match(req).then(hit => {
       const red = fetch(req).then(res => {
         if (res && (res.ok || res.type === 'opaque')) caches.open(VERSION).then(c => c.put(req, res.clone()));

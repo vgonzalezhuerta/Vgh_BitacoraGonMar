@@ -11,8 +11,9 @@ Estas condicionan casi cada decisión. Antes de proponer un cambio, comprobar qu
    archivos del sistema. Es el escenario principal, no el de escritorio.
 2. **Todo el HTML, CSS y JS va en `index.html`**, en un solo archivo. Sin bundler, sin npm, sin frameworks.
    Se edita, se sube al repo y funciona.
-3. **Debe funcionar sin conexión.** Las librerías externas se cargan desde `lib/` y solo caen al CDN si
-   faltan. No añadir dependencias nuevas sin una copia local en `lib/`.
+3. **Debe funcionar sin conexión y sin pedir nada fuera.** Las librerías van en `lib/`, sin CDN. La
+   `Content-Security-Policy` de `index.html` solo deja conectar con el propio sitio; la única excepción son las
+   imágenes del mapa de OpenStreetMap. No relajarla.
 4. **Los datos nunca se guardan en el repositorio.** Viajes, momentos y fotos viven en la carpeta que el
    usuario elige. El repo es solo la app. `.gitignore` bloquea `*.jpg` y `bitacora.json`.
 5. **La lectura de la carpeta va por File System Access API** (`showDirectoryPicker`). No sustituir por
