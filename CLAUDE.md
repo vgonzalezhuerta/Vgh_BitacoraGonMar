@@ -14,6 +14,8 @@ Estas condicionan casi cada decisión. Antes de proponer un cambio, comprobar qu
 3. **Debe funcionar sin conexión y sin pedir nada fuera.** Las librerías van en `lib/`, sin CDN. La
    `Content-Security-Policy` de `index.html` solo deja conectar con el propio sitio; la única excepción son las
    imágenes del mapa de OpenStreetMap. No relajarla.
+   **La app solo se actualiza al pulsar «Actualizar»** (decisión del usuario): `sw.js` apunta la versión elegida en la
+   caché `bitacoras-elegida` y sirve siempre esa. No volver a red primero ni a `skipWaiting()` al instalar.
 4. **Los datos nunca se guardan en el repositorio.** Viajes, momentos y fotos viven en la carpeta que el
    usuario elige. El repo es solo la app. `.gitignore` bloquea `*.jpg` y `bitacora.json`.
 5. **La lectura de la carpeta va por File System Access API** (`showDirectoryPicker`). No sustituir por

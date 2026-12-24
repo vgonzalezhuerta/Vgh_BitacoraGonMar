@@ -3927,7 +3927,7 @@ let installEvent = null, swReg = null, updateReady = false;
 
 // El número de versión vive solo en sw.js: se lo preguntamos para no tenerlo apuntado en dos sitios.
 function showVersion(v) {
-  if (!v) return;
+  if (!v || updateReady) return;
   const b = el('version');
   b.textContent = v.replace('bitacoras-', '');
   b.style.display = '';
@@ -3943,11 +3943,39 @@ function updateFound() {
   updateReady = true;
   const b = el('version');
   b.classList.add('nueva');
-  b.title = 'Hay una versión nueva — toca para recargar';
-  status('Hay una versión nueva — recarga la página para usarla');
+  b.textContent = 'Actualizar';
+  b.style.display = '';
+  b.title = 'Hay una versión nueva — toca para instalarla';
+}
+function hablaSW(sw, mensaje) {
+  return new Promise(res => {
+    if (!sw) return res(null);
+    const canal = new MessageChannel();
+    canal.port1.onmessage = e => res(e.data);
+    sw.postMessage(mensaje, [canal.port2]);
+    setTimeout(() => res(null), 3000);
+  });
+}
+// Con la app cerrada, el navegador puede activar solo la versión descargada; el service worker sigue sirviendo
+// la elegida y aquí se vuelve a ofrecer la nueva.
+async function miraVersion() {
+  if (!swReg || !navigator.serviceWorker.controller) return;
+  if (swReg.waiting) return updateFound();
+  const e = await hablaSW(navigator.serviceWorker.controller, 'estado');
+  if (e && e.activa !== e.lista) updateFound();
+}
+async function aplicaUpdate() {
+  status('Actualizando…');
+  await new Promise(r => setTimeout(r, 600));   // deja terminar el guardado con retardo de save()
+  const espera = swReg.waiting;
+  let ya = false;
+  const recarga = () => { if (!ya) { ya = true; location.reload(); } };
+  if (espera) navigator.serviceWorker.addEventListener('controllerchange', recarga);
+  await hablaSW(espera || navigator.serviceWorker.controller, 'actualiza');
+  if (espera) setTimeout(recarga, 3000); else recarga();
 }
 async function checkUpdate() {
-  if (updateReady) { location.reload(); return; }
+  if (updateReady) { aplicaUpdate(); return; }
   if (!swReg) { status('La versión solo se comprueba con la app abierta desde internet', true); return; }
   status('Buscando una versión nueva…');
   try {
@@ -3960,9 +3988,10 @@ async function checkUpdate() {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', async () => {
     try {
-      const reg = await navigator.serviceWorker.register('sw.js');
+      const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
       swReg = reg;
       askVersion(reg);
+      miraVersion();
       // En la primera visita aún no hay service worker activo cuando termina el registro
       navigator.serviceWorker.ready.then(askVersion);
       reg.addEventListener('updatefound', () => {
@@ -3974,6 +4003,16 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     } catch (e) { status('No se pudo preparar el uso sin conexión: ' + e.message, true); }
   });
 }
+// Al volver a la app: se busca una versión nueva (solo se ofrece) y se releen los viajes, que pudo cambiar otro dispositivo.
+let ultimaVuelta = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || Date.now() - ultimaVuelta < 20000) return;
+  ultimaVuelta = Date.now();
+  if (swReg) swReg.update().catch(() => {});
+  if (rootHandle && !escaneando && pantallaActual.v === 'viajes') {
+    scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); }).catch(e => status('No se pudieron releer los viajes: ' + e.message, true));
+  }
+});
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); installEvent = e;
   const b = el('btn-install'); if (b) b.style.display = '';
