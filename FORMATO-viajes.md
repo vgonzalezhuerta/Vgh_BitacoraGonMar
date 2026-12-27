@@ -35,6 +35,10 @@ Si falta algo de esto, pregúntalo. No lo inventes.
 - **Transporte:** barco, furgoneta, tren…, con su nombre si lo tiene.
 - **Ritmo:** si quieren días densos o tranquilos, y si hay limitaciones (movilidad, carritos, calor, presupuesto).
 
+Y si además se quiere la **trastienda** (§3.ter), pregunta por: presupuesto aproximado o cerrado, alojamientos
+ya reservados, transportes contratados, alternativas que se barajaron y trámites pendientes. Nada de esto es
+obligatorio: un viaje sin `logistics` funciona igual.
+
 Con esto ya se puede generar. Todo lo demás (historia, rutas, objetivos, rangos) lo pones tú.
 
 ---
@@ -244,6 +248,72 @@ intactas, pero la vista de itinerario no las muestra.
 
 ---
 
+## 3.ter La trastienda: `logistics`
+
+Presupuestos, hoteles, billetes y trámites. Es lo necesario para planificar y lo último que apetece ver en un
+cuaderno de viaje, así que **la app lo guarda pero no lo enseña con el viaje**: vive detrás del botón
+🧰 Trastienda, que solo aparece si la clave trae algo. No sale en el PDF, ni en el recuerdo, ni en el póster.
+Sí entra en la copia ZIP, que es un respaldo completo.
+
+Toda la clave es opcional, y dentro de ella lo es cada lista y cada campo. Los importes son números, sin
+símbolo de moneda ni separador de miles.
+
+```jsonc
+"logistics": {
+  "currency": "EUR",                  // opcional, por defecto EUR. Código ISO: EUR, USD, GBP…
+
+  "budget": [                         // la app suma los importes y pone el total al pie
+    { "concept": "Crucero, camarote 4 pax",
+      "amount": 2100,
+      "status": "pagado",             // opcional: pagado | reservado | pendiente
+      "note": "Reserva de enero" }
+  ],
+
+  "stays": [
+    { "name": "Hotel Rialto",
+      "place": "Venecia",
+      "in": "2026-06-25",             // ISO, sin hora
+      "out": "2026-06-26",
+      "address": "Calle Larga 1",
+      "phone": "+39 041 000000",
+      "booking": "ABC123",            // localizador
+      "amount": 180,
+      "note": "Entrada a partir de las 15:00" }
+  ],
+
+  "transport": [
+    { "kind": "vuelo",                // vuelo | tren | coche | barco | bus | taxi. Pone el icono
+      "title": "Madrid → Venecia",
+      "depart": "2026-06-25T07:40",   // con hora si la tiene; sin ella se pinta solo la fecha
+      "arrive": "2026-06-25T09:55",
+      "operator": "Iberia",
+      "booking": "XY7Z",
+      "seats": "12A-12D",
+      "amount": 480,
+      "note": "Facturar maletas antes" }
+  ],
+
+  "alternatives": [                   // lo que se barajó y por qué no fue
+    { "title": "Crucero por el Adriático",
+      "verdict": "descartada",        // opcional: elegida | en estudio | descartada
+      "why": "Más barato pero cuatro días menos" }
+  ],
+
+  "todo": [                           // lo único que se puede tocar desde la app: tachar
+    { "title": "Renovar el DNI de Lucía", "due": "2026-05-01", "done": false }
+  ],
+
+  "notes": "Texto libre. Se pinta respetando los saltos de línea."
+}
+```
+
+**Qué rellena el agente y qué no.** El presupuesto estimado, las alternativas que sopesó y las opciones de
+transporte con precios de referencia los puede proponer él, diciendo que son estimaciones. Los localizadores,
+los teléfonos y los precios cerrados salen de reservas reales: esos los pone el usuario, y el agente deja el
+campo fuera antes que inventárselo.
+
+---
+
 ## 4. Estado del viaje: pendiente, en curso, hecho
 
 La biblioteca agrupa los viajes en tres secciones: **En curso** arriba, **Pendientes** en medio (lo más próximo
@@ -325,6 +395,7 @@ del total de puntos posible del viaje, no por encima.
 - [ ] Las horas de cada `route` caben entre llegada y salida del día.
 - [ ] `visited`, `journals`, `caught`, `photoFiles`, `statueFiles` y `moments` están presentes y vacíos.
 - [ ] Ningún dato histórico inventado.
+- [ ] Si hay `logistics`: ningún localizador, teléfono ni precio cerrado inventado. Los importes, números.
 
 Guarda el resultado como `bitacora.json` en una subcarpeta nueva de tu carpeta de viajes y pulsa **Actualizar**
 en la app.
@@ -348,3 +419,148 @@ congeladas: no se actualizan solos. La copia sirve de respaldo para las conversa
 la URL es la que manda cuando las dos discrepan.
 
 Para una conversación suelta, sin proyecto, basta con adjuntar este documento y los datos del viaje.
+
+---
+
+## 9. Plantilla para encargar un viaje
+
+Lo de abajo es el paquete que se le pasa a un agente de IA: primero el encargo, después el esqueleto. Con
+estas dos cosas y los datos del viaje ya puede entregar un `bitacora.json` completo.
+
+### 9.1 El encargo
+
+Copia esto, rellena los corchetes y pégalo junto a este documento:
+
+> Prepárame un `bitacora.json` para la app Bitácoras siguiendo el documento `FORMATO-viajes.md` que te adjunto.
+> Ese documento manda sobre cualquier cosa que recuerdes del formato.
+>
+> **El viaje:** [nombre] · [tipo: crucero, velero, montaña, playa, ciudad o carretera]
+> **Fechas:** [del … al …, o «todavía sin fechas»]
+> **Viajeros:** [nombres, y edad de los niños]
+> **Itinerario:** [una línea por día: fecha, sitio, hora de llegada y de salida]
+> **Transporte:** [barco, furgoneta, tren… con su nombre si lo tiene]
+> **Ritmo y límites:** [días densos o tranquilos; movilidad, carritos, calor, presupuesto]
+> **Trastienda:** [presupuesto, hoteles ya reservados, billetes, alternativas que barajé, trámites
+> pendientes — o «no hace falta»]
+>
+> Antes de generar, pregúntame lo que falte en vez de inventarlo. Pasa la comprobación de §7 antes de
+> entregar. Entrégame solo el JSON, válido y sin comentarios; si es largo, por partes pegables.
+
+### 9.2 El esqueleto
+
+JSON válido y pegable tal cual: se rellenan los `…` y se borra lo que sobre. Un día de ejemplo, para copiarlo
+tantas veces como haga falta.
+
+```json
+{
+  "schemaVersion": 2,
+  "trip": {
+    "id": "nombre-del-viaje-2027",
+    "title": "…",
+    "subtitle": "…",
+    "startDate": "2027-00-00",
+    "endDate": "2027-00-00",
+    "theme": "ciudad",
+    "crew": ["…", "…"],
+    "wording": {
+      "stopSingular": "parada",
+      "stopPlural": "paradas",
+      "progressLabel": "Paradas conquistadas",
+      "huntTitle": "Caza de tesoros",
+      "huntUnit": "tesoros",
+      "diaryTitle": "El diario del viaje",
+      "crewLabel": "Viajeros",
+      "vehicleTitle": "…"
+    },
+    "ranks": [
+      { "min": 0, "name": "…", "icon": "🥾" },
+      { "min": 200, "name": "…", "icon": "🧭" },
+      { "min": 400, "name": "…", "icon": "🗺️" },
+      { "min": 700, "name": "…", "icon": "⭐" },
+      { "min": 1000, "name": "…", "icon": "👑" }
+    ]
+  },
+  "map": { "center": [0, 0], "zoom": 6, "closeLoop": false, "routeColor": "#c0392b" },
+  "days": [
+    {
+      "n": 1,
+      "emoji": "📍",
+      "date": "Lunes 0 de mes de 2027",
+      "place": "…",
+      "hours": "Llegada 00:00 · Salida 00:00",
+      "note": "…",
+      "map": { "lat": 0, "lng": 0, "label": "…", "when": "0 mes" },
+      "history": {
+        "paragraphs": ["…", "…"],
+        "funFact": "…",
+        "challenge": "…"
+      },
+      "route": {
+        "title": "Ruta a pie — 00:00 a 00:00",
+        "color": "#8e44ad",
+        "zoom": 12,
+        "steps": [
+          { "time": "00:00", "place": "…", "desc": "…", "icon": "🚶", "lat": 0, "lng": 0, "short": "…" }
+        ]
+      },
+      "hunt": {
+        "intro": "…",
+        "items": [
+          { "emoji": "🏺", "name": "…", "clue": "…", "pts": 25 }
+        ]
+      },
+      "journalPlaceholder": "…"
+    }
+  ],
+  "logistics": {
+    "currency": "EUR",
+    "budget": [
+      { "concept": "…", "amount": 0, "status": "pendiente", "note": "…" }
+    ],
+    "stays": [
+      { "name": "…", "place": "…", "in": "2027-00-00", "out": "2027-00-00",
+        "address": "…", "phone": "…", "booking": "", "amount": 0, "note": "…" }
+    ],
+    "transport": [
+      { "kind": "tren", "title": "…", "depart": "2027-00-00T00:00", "arrive": "2027-00-00T00:00",
+        "operator": "…", "booking": "", "seats": "", "amount": 0, "note": "…" }
+    ],
+    "alternatives": [
+      { "title": "…", "verdict": "descartada", "why": "…" }
+    ],
+    "todo": [
+      { "title": "…", "due": "2027-00-00", "done": false }
+    ],
+    "notes": "…"
+  },
+  "visited": [],
+  "journals": {},
+  "caught": {},
+  "photoFiles": {},
+  "statueFiles": {},
+  "moments": {}
+}
+```
+
+### 9.3 Para unas vacaciones sin itinerario
+
+Mucho más corto, y la app lo crea sola desde **🏖️ Nuevo viaje de vacaciones**. Solo hace falta este esqueleto
+si se quiere preparar por fuera, por ejemplo para dejar la trastienda ya puesta:
+
+```json
+{
+  "schemaVersion": 2,
+  "trip": {
+    "id": "vacaciones-2027",
+    "title": "…",
+    "kind": "album",
+    "subtitle": "…",
+    "startDate": "2027-00-00",
+    "endDate": "2027-00-00",
+    "theme": "playa",
+    "crew": ["…"]
+  },
+  "entries": [],
+  "logistics": { "currency": "EUR", "budget": [], "stays": [], "transport": [], "todo": [], "notes": "" }
+}
+```

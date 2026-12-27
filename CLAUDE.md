@@ -47,6 +47,10 @@ Hay dos clases de viaje: con **itinerario** preparado (`days`, historia, rutas, 
 **vacaciones** (`trip.kind: "album"`, sin `days`, con tarjetas en `entries`). Los primeros los prepara un
 proyecto de Claude; los segundos los crea la propia app.
 
+`logistics` es la trastienda del viaje (presupuesto, hoteles, billetes, trámites): la app la guarda y la
+enseña aparte, nunca junto al viaje. El esquema, en `FORMATO-viajes.md` §3.ter; la plantilla para encargarle
+un viaje a un agente, en su §9.
+
 Campos de estado dentro de `bitacora.json`, escritos por la app: `visited` (array), `journals`,
 `caught`, `photoFiles`, `statueFiles` (objetos indexados por `"díaÍndice"` o `"día-objetivo"`) y `moments`
 (por día, lista de momentos con ubicación opcional).
@@ -102,6 +106,12 @@ Bloques principales, en orden dentro del `<script>`:
   texto (está lleno de «parecido a una IPA»); `puntuacionDesdeTexto()` deduce la nota del adjetivo y la marca
   con `ratingGuessed` para que se vea que es una propuesta. `source` (`keep:<archivo>`) evita duplicar al
   reimportar.
+- **Trastienda** — `showLogistics()`, `hayLogistica()`, `marcaTarea()`: presupuesto, alojamientos,
+  transportes, alternativas y trámites, en la clave `logistics` del `bitacora.json`. Se guarda y entra en la
+  copia ZIP, pero **no se enseña con el viaje ni sale en el PDF, el recuerdo o el póster**: `cuerpoRecuerdo()`
+  lee claves concretas, así que basta con no añadirla ahí. El botón 🧰 solo aparece si la clave trae algo. Lo
+  único editable desde la app es tachar un trámite. `repinta()` llama a `marcaPantalla({v:'viaje'})`: sin eso,
+  volver de la trastienda dejaba la pantalla actual mal apuntada y el atrás siguiente no salía del viaje.
 - **Viajes de vacaciones** — `esAlbum()`, `renderAlbum()`, `saveEntry()`, `createAlbumTrip()`: viajes sin
   itinerario (`trip.kind: "album"`), hechos de tarjetas en `entries`. La app crea su carpeta y su JSON.
   La fecha de una tarjeta es opcional —hay planes que se repiten a diario o varias veces— y sin ella la tarjeta

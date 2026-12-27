@@ -185,6 +185,22 @@ déjalo dentro de la carpeta `Keep` antes de importar y se aplica solo, o pulsa 
 Cervezas y elígelo cuando quieras, también sobre cervezas que ya estén dentro. Lo que no cuadre con ninguna
 ficha se avisa al terminar.
 
+## La trastienda
+
+Planificar un viaje genera un montón de papeleo que no pinta nada en un cuaderno de recuerdos: lo que costó
+cada cosa, el localizador del hotel, la hora del tren, lo que hay que hacer antes de salir. Todo eso va en una
+sección aparte, detrás del botón **🧰 Trastienda** de la barra de arriba.
+
+El botón solo aparece en los viajes que la traen. Dentro hay presupuesto con su total, alojamientos,
+transportes, las alternativas que se barajaron y una lista de trámites que **sí se puede tachar** desde el
+móvil; lo demás es de solo lectura y se rellena en el `bitacora.json`.
+
+**No sale en el PDF, ni en el recuerdo, ni en el póster.** Sí entra en la copia ZIP, que es un respaldo
+completo del viaje.
+
+El esquema está en [FORMATO-viajes.md](FORMATO-viajes.md), §3.ter, y la plantilla completa para encargarle un
+viaje a un agente de IA —con la trastienda incluida— en su §9.
+
 ## El recuerdo del viaje
 
 Cuando un viaje termina, el botón **🎁 Recuerdo** deja dos cosas en su carpeta:
