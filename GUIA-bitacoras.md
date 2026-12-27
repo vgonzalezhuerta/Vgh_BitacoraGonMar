@@ -36,10 +36,16 @@ Al abrirla, la biblioteca sale al momento con los viajes de la última visita y 
 detrás; si has añadido o cambiado algo, las tarjetas se actualizan solas en cuanto lo encuentra. El contenido de
 cada viaje no se lee hasta que lo abres, así que tener muchos viajes no hace más lento el arranque.
 
-## Viajes pendientes, en curso y hechos
+## Viajes propuestos, en curso, realizados y descartados
 
 La biblioteca agrupa los viajes en tres secciones: **En curso** arriba, **Pendientes** en medio (lo más próximo
 primero, y las ideas sin fecha al final) y **Hechos** abajo (el último viaje primero).
+
+Para cambiarlo, abre el viaje: arriba del todo hay una barra con los cuatro estados. **Descartado** es el que
+no se puede deducir —un viaje que preparaste, tenía fechas y al final no hicisteis las sigue teniendo, así que
+por fecha saldría como realizado—, y sale atenuado y tachado en la biblioteca, sin barra de progreso. Todo lo
+preparado se conserva: si al final lo hacéis, se vuelve a poner en propuesto y queda como estaba.
+El botón **↺ Automático** borra la marca y deja que manden otra vez las fechas.
 
 Normalmente no hay que hacer nada: el estado sale de las fechas del viaje comparadas con hoy. **Un viaje sin
 `startDate` es pendiente**, así que puedes preparar viajes de backlog enteros sin haber decidido las fechas. Y

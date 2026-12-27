@@ -78,6 +78,12 @@ Bloques principales, en orden dentro del `<script>`:
   desde `t.data`, que puede no estar todavía: `abreViaje(carpeta)` lee ese `bitacora.json` en el momento de
   abrirlo. Las tarjetas llevan la carpeta y no un índice, porque mientras se escanea la lista se reordena.
 - **Biblioteca y momentos** — `showLibrary()`, `showMoments()`, formulario de momentos.
+- **Estado del viaje** — `GRUPOS`, `ORDEN`, `ETIQUETA`, `ALIAS`, `tripStatus()`, `barraEstado()`,
+  `cambiaEstado()`. Cuatro estados: propuesto, en curso, realizado y **descartado**, que es el único que las
+  fechas no deducen nunca (un viaje que no se hizo las conserva igual, así que saldría como realizado). La
+  barra sale arriba de todo en el viaje y escribe `trip.status`; **↺ Automático** borra el campo y devuelve el
+  mando a las fechas. Al cambiarlo hay que poner al día `t.status`, `t.resumen`, el orden y el índice de
+  IndexedDB: la biblioteca no relee el `bitacora.json`, así que si no, la tarjeta se queda en el grupo viejo.
 - **Mapamundi** — `showWorldMap()`, `initWorldMap()`: todos los viajes en un mapa, con un punto por viaje (el
   centro de sus sitios) o todos los sitios sueltos. Se pinta del índice, sin abrir ningún `bitacora.json`: los
   puntos van en `resumen.puntos` (paradas con `map`, tarjetas con `lat`, momentos con `lat`), tope de 80 por

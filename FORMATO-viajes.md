@@ -314,27 +314,37 @@ campo fuera antes que inventárselo.
 
 ---
 
-## 4. Estado del viaje: pendiente, en curso, hecho
+## 4. Estado del viaje: propuesto, en curso, realizado, descartado
 
-La biblioteca agrupa los viajes en tres secciones: **En curso** arriba, **Pendientes** en medio (lo más próximo
-primero) y **Hechos** abajo (el más reciente primero).
+La biblioteca agrupa los viajes en cuatro secciones, en este orden: **En curso**, **Propuestos** (lo más
+próximo primero), **Realizados** (el más reciente primero) y **Descartados**.
 
 Lo normal es **no poner `status`**: la app lo deduce de las fechas contra el día de hoy.
 
 | situación                        | estado    |
 |----------------------------------|-----------|
-| `startDate` en el futuro         | pendiente |
+| `startDate` en el futuro         | propuesto |
 | hoy entre `startDate` y `endDate`| en curso  |
-| `endDate` ya pasado              | hecho     |
-| sin `startDate`                  | pendiente |
+| `endDate` ya pasado              | realizado |
+| sin `startDate`                  | propuesto |
 
-Pon `status` a mano solo cuando las fechas mientan: un viaje que se canceló y quieres archivar (`"hecho"`), o
-uno con fechas tentativas ya pasadas que sigue en el backlog (`"pendiente"`). Un `status` que no reconozca se
-ignora y manda la fecha.
+**Descartado no se deduce nunca**, y por eso existe: un viaje que se preparó, tenía fechas y al final no se
+hizo las sigue teniendo, así que por fecha saldría como realizado. Hay que marcarlo a mano.
+
+Se puede hacer desde la app, sin tocar el JSON: al abrir un viaje, arriba del todo hay una barra con los
+cuatro estados y un **↺ Automático** que borra la marca y devuelve el mando a las fechas.
+
+Los valores que se guardan en `status` son `pendiente`, `curso`, `hecho` y `descartado`; se aceptan también
+`propuesto`, `realizado`, `cancelado` y `anulado`, entre otros sinónimos. Un `status` que no se reconozca se
+ignora y mandan las fechas.
+
+Una tarjeta descartada sale atenuada, con el título tachado y sin barra de progreso: no hay nada que medir en
+un viaje que no se vivió. Todo lo preparado se conserva, así que basta con volver a ponerlo en propuesto para
+recuperarlo si al final se hace.
 
 **Viajes de backlog.** Un viaje puede prepararse entero sin tener fechas: omite `startDate` y `endDate`, deja
 `subtitle` con la intención (`"Idea para un puente largo · 4 días"`) y usa `date` de cada día en relativo
-(`"Día 1"`, `"Día 2"`) en lugar de un día de la semana concreto. La tarjeta de un viaje pendiente no muestra
+(`"Día 1"`, `"Día 2"`) en lugar de un día de la semana concreto. La tarjeta de un viaje propuesto no muestra
 progreso: muestra cuántos días y cuántos objetivos trae preparados, y cuánto falta si hay fecha.
 
 ---
@@ -390,6 +400,7 @@ del total de puntos posible del viaje, no por encima.
 - [ ] Un objeto en `days` por cada día del viaje, en orden, sin saltos en `n`.
 - [ ] `trip.id` en minúsculas y con guiones. No tiene que coincidir con el nombre de la carpeta.
 - [ ] Si es un viaje de backlog: sin `startDate`/`endDate`, o con `status: "pendiente"` si las fechas ya pasaron.
+- [ ] No pongas `status: "descartado"` en un viaje nuevo: eso lo marca el usuario desde la app si no llega a hacerse.
 - [ ] `theme` es uno de los seis de §5.
 - [ ] Todas las coordenadas son reales y caen donde deben (lat antes que lng).
 - [ ] Las horas de cada `route` caben entre llegada y salida del día.

@@ -97,6 +97,18 @@ a{color:var(--panel)}
   text-transform:uppercase;border-radius:20px;padding:.15rem .5rem;color:#fff;background:rgba(0,0,0,.55)}
 .estado.curso{background:#1e8449}
 .estado.pendiente{background:#8a6d1f}
+.estado.descartado{background:#6b5a4a}
+.trip-card.descartado{opacity:.62}
+.trip-card.descartado .trip-name{text-decoration:line-through;text-decoration-thickness:1px}
+.est-barra{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:0 0 1rem;
+  background:#ffffff14;border:1px solid #ffffff1f;border-radius:10px;padding:.5rem .6rem}
+.est-label{font-size:.7rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--accent2);margin-right:.2rem}
+.est-chip{background:#ffffff14;color:#e8eef3;border:1px solid #ffffff2b;border-radius:14px;
+  padding:.22rem .66rem;font-size:.78rem}
+.est-chip.on{background:var(--accent);color:#1a1208;border-color:var(--accent2);font-weight:700}
+.est-chip.auto{font-size:.72rem;opacity:.85}
+.est-auto{font-size:.72rem;color:#ffffff8c;font-style:italic}
 .trip-card.pendiente{opacity:.92}
 .trip-card.pendiente .trip-cover{filter:saturate(.5)}
 
@@ -574,15 +586,22 @@ async function pickRoot() {
 /* ─── ESTADO DE UN VIAJE: pendiente · en curso · hecho ───
    Manda trip.status si está puesto; si no, se deduce de las fechas. */
 const GRUPOS = [
-  { key: 'curso',     titulo: 'En curso',   icon: '⛵' },
-  { key: 'pendiente', titulo: 'Pendientes', icon: '🗓' },
-  { key: 'hecho',     titulo: 'Hechos',     icon: '✓' }
+  { key: 'curso',      titulo: 'En curso',    icon: '⛵' },
+  { key: 'pendiente',  titulo: 'Propuestos',  icon: '🗓' },
+  { key: 'hecho',      titulo: 'Realizados',  icon: '✓' },
+  { key: 'descartado', titulo: 'Descartados', icon: '🚫' }
 ];
-const ORDEN = { curso: 0, pendiente: 1, hecho: 2 };
+const ORDEN = { curso: 0, pendiente: 1, hecho: 2, descartado: 3 };
+const ETIQUETA = { curso: 'En curso', pendiente: 'Propuesto', hecho: 'Realizado', descartado: 'Descartado' };
 const ALIAS = {
   pendiente: 'pendiente', pendientes: 'pendiente', backlog: 'pendiente', idea: 'pendiente', pending: 'pendiente',
+  propuesto: 'pendiente', propuesta: 'pendiente', propuestos: 'pendiente',
   curso: 'curso', 'en curso': 'curso', activo: 'curso', active: 'curso',
-  hecho: 'hecho', hecha: 'hecho', hechos: 'hecho', done: 'hecho', completado: 'hecho', terminado: 'hecho'
+  hecho: 'hecho', hecha: 'hecho', hechos: 'hecho', done: 'hecho', completado: 'hecho', terminado: 'hecho',
+  realizado: 'hecho', realizada: 'hecho', realizados: 'hecho',
+  // este no sale nunca de las fechas: un viaje que no se hizo las tiene igual
+  descartado: 'descartado', descartada: 'descartado', descartados: 'descartado',
+  cancelado: 'descartado', cancelada: 'descartado', anulado: 'descartado'
 };
 
 function hoyISO() {
@@ -792,7 +811,7 @@ function initWorldMap() {
 function tripCard(t, i) {
   const r = t.resumen, th = THEMES[r.theme] || THEMES.crucero, est = t.status;
   const falta = est === 'pendiente' ? cuantoFalta(r.startDate) : '';
-  const pill = est === 'hecho' ? '' : `<span class="estado ${est}">${est === 'curso' ? 'en curso' : 'pendiente'}</span>`;
+  const pill = est === 'hecho' ? '' : `<span class="estado ${est}">${esc(ETIQUETA[est] || est)}</span>`;
   const portada = `<div class="trip-cover" id="cover-${i}" style="background:${th.vars['--panel']}"
       ${r.cover ? `data-cover="${esc(r.cover)}" data-carpeta="${esc(t.folder)}"` : ''}>
       <span>${th.icon}</span>${pill}<span class="badge">${esc(r.album ? 'vacaciones' : (r.theme || 'viaje'))}</span></div>`;
@@ -812,8 +831,9 @@ function tripCard(t, i) {
   }
 
   const pct = r.dias ? Math.round(r.vis / r.dias * 100) : 0;
-  // un viaje pendiente no tiene progreso que enseñar: se muestra lo que trae preparado
-  const meta = est === 'pendiente'
+  // ni un viaje propuesto ni uno descartado tienen progreso: se enseña lo que traen preparado
+  const sinVivir = est === 'pendiente' || est === 'descartado';
+  const meta = sinVivir
     ? `<span>📅 ${r.dias} día${r.dias === 1 ? '' : 's'}</span>
        <span>🗿 ${r.objetivos} objetivo${r.objetivos === 1 ? '' : 's'}</span>
        ${falta ? `<span>⏳ ${falta}</span>` : ''}`
@@ -827,7 +847,7 @@ function tripCard(t, i) {
       <div class="trip-name">${esc(r.title)}</div>
       <div class="trip-dates">${esc(r.subtitle)}</div>
       <div class="trip-meta">${meta}</div>
-      ${est === 'pendiente' ? '' : `<div class="mini-bar"><span style="width:${pct}%;background:${th.vars['--accent']}"></span></div>`}
+      ${sinVivir ? '' : `<div class="mini-bar"><span style="width:${pct}%;background:${th.vars['--accent']}"></span></div>`}
     </div></button>`;
 }
 
@@ -2451,6 +2471,41 @@ async function loadFull(key) {
 function W(key, fallback) { return (D.trip?.wording || {})[key] || fallback; }
 
 // Un viaje se pinta como itinerario o como álbum, según lo que traiga su bitacora.json
+/* ─── ESTADO DEL VIAJE ───────────────────────────────────
+   Las fechas deciden solas entre propuesto, en curso y realizado, pero hay un
+   cuarto caso que no saben ver: un viaje con fechas que al final no se hizo.
+   Eso se marca a mano y manda sobre las fechas.
+   ═══════════════════════════════════════════════════════ */
+function barraEstado() {
+  const actual = tripStatus(D);
+  const aMano = !!ALIAS[String((D.trip || {}).status || '').trim().toLowerCase()];
+  const chip = k => `<button class="est-chip ${actual === k ? 'on' : ''}" onclick="cambiaEstado('${k}')">${esc(ETIQUETA[k])}</button>`;
+  return `<div class="est-barra">
+    <span class="est-label">Estado</span>
+    ${['pendiente', 'curso', 'hecho', 'descartado'].map(chip).join('')}
+    ${aMano ? `<button class="est-chip auto" onclick="cambiaEstado('auto')"
+        title="Volver a deducirlo de las fechas">↺ Automático</button>`
+      : '<span class="est-auto">lo deducen las fechas</span>'}
+  </div>`;
+}
+
+async function cambiaEstado(nuevo) {
+  if (!D || !D.trip) return;
+  if (nuevo === 'auto') delete D.trip.status; else D.trip.status = nuevo;
+  await save();
+  // la biblioteca no relee el viaje: lleva su propio resumen y un índice en caché,
+  // y si no se ponen al día la tarjeta sigue en el grupo de antes
+  const t = tripHandles.find(x => x.folder === (tripDir && tripDir.name));
+  if (t) {
+    t.status = tripStatus(D);
+    t.resumen = resumenViaje(D, t.folder);
+    ordenaViajes(tripHandles);
+    idbSet('h', claveIndice(), tripHandles.map(x => ({ ...x.resumen, status: x.status }))).catch(() => {});
+  }
+  repinta();
+  status('✓ ' + ETIQUETA[tripStatus(D)]);
+}
+
 /* ─── LA TRASTIENDA ───────────────────────────────────────
    Presupuestos, hoteles, transportes y trámites: lo necesario para planificar
    y lo último que apetece ver en un cuaderno de viaje. Vive en `logistics`
@@ -2606,7 +2661,7 @@ function renderTrip() {
     <div class="header-sub">${esc(tr.subtitle || '')}</div>
     ${crew ? `<div class="header-crew">${esc(W('crewLabel', 'Viajeros'))}: ${esc(crew)}</div>` : ''}
     <svg class="header-wave" viewBox="0 0 1200 50" preserveAspectRatio="none"><path d="M0 20 Q150 0 300 20 Q450 40 600 20 Q750 0 900 20 Q1050 40 1200 20 L1200 50 L0 50Z" fill="var(--paper)"/></svg>
-  </header><main>`;
+  </header><main>` + barraEstado();
 
   if (urls.mapimg) h += `<div class="panel"><div class="panel-label">🗺️ El mapa de la aventura</div><img class="map-img" src="${urls.mapimg}" alt="Mapa"></div>`;
 
@@ -3278,7 +3333,7 @@ function renderAlbum() {
     <div class="header-sub">${esc(tr.subtitle || '')}</div>
     ${crew ? `<div class="header-crew">${esc(W('crewLabel', 'Viajeros'))}: ${esc(crew)}</div>` : ''}
     <svg class="header-wave" viewBox="0 0 1200 50" preserveAspectRatio="none"><path d="M0 20 Q150 0 300 20 Q450 40 600 20 Q750 0 900 20 Q1050 40 1200 20 L1200 50 L0 50Z" fill="var(--paper)"/></svg>
-  </header><main>`;
+  </header><main>` + barraEstado();
 
   if (conSitio) h += `<div class="panel"><div class="panel-label">🧭 Dónde estuvimos</div><div id="leaflet-map"></div>
     <div class="map-hint">Un marcador por cada tarjeta con sitio marcado.</div></div>`;
