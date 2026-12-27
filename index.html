@@ -436,6 +436,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
 <input type="file" accept="image/*" multiple class="hidden-input" id="photo-input">
 <input type="file" accept="image/*" capture="environment" class="hidden-input" id="statue-input">
 <input type="file" accept=".json,application/json" class="hidden-input" id="json-input">
+<input type="file" class="hidden-input" id="plan-input">
 
 <script>
 /* ══════════════════════════════════════════════════════════════
@@ -857,6 +858,158 @@ function avisoPlan() {
     ${textos.map(t => `<p>${esc(t)}</p>`).join('')}${fotos ? `<p>${fotos} foto(s) guardadas en la carpeta del viaje.</p>` : ''}
     <p style="font-size:.8rem">No se ha borrado nada. Si el día vuelve al plan, vuelve con él.</p></div>`;
   return h;
+}
+
+/* ─── TRABAJAR EL PLAN CON CLAUDE ─────────────────────────
+   Dos botones y ninguna conexión: el plan sale por el menú de compartir y vuelve como archivo o como texto.
+   Sale `doble.plan`, que es el archivo leído del disco, y nunca D: en D ya está mezclado el diario. */
+const nombrePlan = n => `plan-${String(n).padStart(3, '0')}.json`;
+let planNuevo = null;     // plan importado, a la espera de que se acepte
+let importando = null;    // { texto } mientras el cuadro está abierto: al acabar de cargar las fotos el viaje se repinta entero
+
+const panelClaude = () => !D.doble ? '' : `<div class="panel" id="panel-claude">
+  <div class="panel-label">🤝 Cambiar el plan con Claude</div>
+  <p>Comparte el plan con la app de Claude, dile qué quieres cambiar y trae aquí su respuesta.
+  Solo sale el plan: ni reseñas, ni fotos, ni la trastienda privada.</p>
+  <button class="tb-btn primary" onclick="compartePlan()">📤 Compartir plan</button>
+  <button class="tb-btn" onclick="copiaPlan()">📋 Copiar</button>
+  <button class="tb-btn primary" onclick="pideImportar()">📥 Importar plan</button>
+  <div id="importa-plan">${cuadroImportar()}</div></div>`;
+
+function textoParaClaude(siguiente) {
+  const p = D.doble.plan;
+  return `Este es el plan de un viaje de mi app Bitácoras. Ayúdame a cambiarlo.
+
+Si aún no te he dicho qué quiero cambiar, pregúntamelo. Cuando lo tengas, devuélveme el plan ENTERO en un archivo ${siguiente}
+(si no puedes crear archivos, en un bloque de código), en JSON válido y sin comentarios. Reglas:
+- No cambies trip.id: es "${p.trip.id}".
+- Conserva el id de cada día, objetivo y trámite aunque lo muevas o lo reescribas. A lo nuevo ponle un id nuevo, sin barras.
+- No añadas visited, journals, caught, photoFiles, statueFiles ni moments.
+- No inventes datos, reservas, precios ni coordenadas.
+
+PLAN ACTUAL (${D.doble.nombre}):
+
+${JSON.stringify(p, null, 2)}
+`;
+}
+
+async function siguientePlan() { return nombrePlan(((await planesDe(tripDir))[0]?.n || 0) + 1); }
+
+async function compartePlan() {
+  // Se cuenta desde el plan abierto y no desde la carpeta: leerla gastaría el toque que Chrome exige para compartir
+  const texto = textoParaClaude(nombrePlan(+ES_PLAN.exec(D.doble.nombre)[1] + 1));
+  // Chrome no deja compartir .json, pero sí .txt
+  const f = new File([texto], D.doble.nombre.replace(/\.json$/i, '') + '-para-claude.txt', { type: 'text/plain' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  await copiaPlan();
+}
+
+async function copiaPlan() {
+  try {
+    await navigator.clipboard.writeText(textoParaClaude(nombrePlan(+ES_PLAN.exec(D.doble.nombre)[1] + 1)));
+    status('✓ Plan copiado: pégalo en Claude');
+  } catch (e) { status('No se pudo copiar el plan: ' + e.message, true); }
+}
+
+function cuadroImportar() {
+  if (planNuevo) return `<p style="margin-top:.8rem"><b>Esto cambia:</b></p>
+    ${cambiosPlan(D.doble.plan, planNuevo).map(x => `<p>${esc(x)}</p>`).join('')}
+    <p style="font-size:.8rem">Tus reseñas y fotos no se tocan. El plan de ahora se conserva.</p>
+    <button class="tb-btn primary" onclick="aceptaPlan()">✓ Aceptar</button>
+    <button class="tb-btn" onclick="cancelaPlan()">Descartar</button>`;
+  if (importando) return `<p style="margin-top:.8rem">Elige el archivo que te ha dado Claude, o pega aquí su respuesta:</p>
+    <button class="tb-btn" onclick="eligePlan()">📄 Elegir archivo</button>
+    <textarea id="plan-texto" rows="4" placeholder="Pega aquí el plan…" oninput="importando.texto=this.value">${esc(importando.texto)}</textarea>
+    <button class="tb-btn" onclick="revisaPlan(importando.texto)">Revisar lo pegado</button>
+    <button class="tb-btn" onclick="cancelaPlan()">Cancelar</button>`;
+  return '';
+}
+
+const pintaImportar = () => { const c = el('importa-plan'); if (c) c.innerHTML = cuadroImportar(); };
+function pideImportar() { planNuevo = null; importando = { texto: '' }; pintaImportar(); }
+function cancelaPlan() { planNuevo = importando = null; pintaImportar(); }
+
+function eligePlan() {
+  const input = el('plan-input');
+  input.value = '';
+  input.onchange = async () => {
+    if (!input.files[0]) return;
+    try { revisaPlan(await input.files[0].text()); }
+    catch (e) { status('No se pudo leer el archivo: ' + e.message, true); }
+  };
+  input.click();
+}
+
+// Claude puede rodear el JSON de texto o de un bloque de código: vale lo que haya entre la primera llave y la última
+function extraePlan(texto) {
+  const a = texto.indexOf('{'), b = texto.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('ahí no hay ningún plan');
+  let p;
+  try { p = JSON.parse(texto.slice(a, b + 1)); }
+  catch (_) { throw new Error('el plan está cortado o mal escrito. Pídele a Claude que te lo dé entero en un archivo'); }
+  const objeto = x => x && typeof x === 'object' && !Array.isArray(x);
+  if (!objeto(p.trip) || !Array.isArray(p.days) || !p.days.length || !p.days.every(objeto)) throw new Error('le faltan los datos del viaje o los días');
+  if (p.trip.id !== D.doble.plan.trip.id) throw new Error(`es de otro viaje («${p.trip.id || 'sin id'}»)`);
+  CLAVES_ESTADO.forEach(k => delete p[k]);
+  return ponIds(p);
+}
+
+function cambiosPlan(antes, ahora) {
+  const r = [], nom = d => d.place || d.id, por = l => new Map((l || []).map(x => [x.id, x]));
+  const A = por(antes.days), B = por(ahora.days);
+  ahora.days.forEach(d => { if (!A.has(d.id)) r.push('➕ Día nuevo: ' + nom(d)); });
+  antes.days.forEach(d => { if (!B.has(d.id)) r.push('➖ Se quita el día: ' + nom(d)); });
+  const quedan = l => l.filter(d => A.has(d.id) && B.has(d.id)).map(d => d.id).join('/');
+  if (quedan(antes.days) !== quedan(ahora.days)) r.push('🔀 Cambia el orden de los días');
+  const partes = { route: 'plan del día', history: 'historia', hunt: 'caza', map: 'mapa' };
+  ahora.days.forEach(d => {
+    const v = A.get(d.id);
+    if (!v || JSON.stringify(v) === JSON.stringify(d)) return;
+    const que = Object.keys(partes).filter(k => JSON.stringify(v[k]) !== JSON.stringify(d[k])).map(k => partes[k]);
+    if ([...new Set([...Object.keys(v), ...Object.keys(d)])].some(k => !partes[k] && JSON.stringify(v[k]) !== JSON.stringify(d[k]))) que.unshift('datos');
+    if (que.length) r.push(`✏️ ${nom(d)}: ${que.join(', ')}`);
+  });
+  if (JSON.stringify(antes.logistics) !== JSON.stringify(ahora.logistics)) r.push('🧰 Trastienda del plan');
+  const resto = p => { const { days, logistics, ...x } = p; return JSON.stringify(x); };
+  if (resto(antes) !== resto(ahora)) r.push('⚙️ Datos generales del viaje');
+  return r;
+}
+
+function revisaPlan(texto) {
+  try {
+    planNuevo = null;
+    const p = extraePlan(texto), r = cambiosPlan(D.doble.plan, p);
+    if (!r.length) { status('Ese plan es igual que el que ya tienes', true); return; }
+    planNuevo = p; importando = null;
+    pintaImportar();
+  } catch (e) { status('No sirve ese plan: ' + e.message, true); }
+}
+
+async function aceptaPlan() {
+  if (!planNuevo) return;
+  if (dayDraft) { status('Termina o cancela antes el momento que estás escribiendo', true); return; }
+  try {
+    if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
+    // Al repintar se perdería lo escrito y no guardado: se guarda con el plan de ahora
+    D.days.forEach((_, i) => { const t = el('jt-' + i); if (t && t.value !== (D.journals[i] || '')) D.journals[i] = t.value; });
+    clearTimeout(saveTimer);
+    await writeFile('diario.json', aBlob(sacaDiario(D)));
+
+    const p = planNuevo, nombre = await siguientePlan();
+    await writeFile(nombre, aBlob(p));
+    if (JSON.stringify(await leeJSON(tripDir, nombre)) !== JSON.stringify(p)) throw new Error(nombre + ' no se ha guardado bien');
+    const i = tripHandles.findIndex(t => t.folder === tripDir.name), t = tripHandles[i];
+    t.data = await leeViaje(tripDir);
+    t.resumen = resumenViaje(t.data, t.folder);
+    t.status = tripStatus(t.data);
+    idbSet('h', claveIndice(), tripHandles.map(x => ({ ...x.resumen, status: x.status }))).catch(() => {});
+    await openTrip(i);
+    status('✓ Guardado como ' + nombre);
+  } catch (e) { status('No se pudo guardar el plan: ' + e.message, true); }
 }
 
 const botonSeparar = () => D.doble ? '' : `<div class="panel"><div class="panel-label">🤝 Preparar este viaje con Claude</div>
@@ -2399,7 +2552,7 @@ async function openTrip(i) {
     D = t.data;
     if (!D.visited) D.visited = [];
     ['journals', 'caught', 'photoFiles', 'statueFiles', 'moments'].forEach(k => { if (!D[k]) D[k] = {}; });
-    dayDraft = null; albumDraft = null; cancelPick();
+    dayDraft = null; albumDraft = null; planNuevo = importando = null; cancelPick();
 
     const album = esAlbum(D);
     if (album && !Array.isArray(D.entries)) D.entries = [];
@@ -2872,7 +3025,7 @@ function renderTrip() {
     <div class="section-heading">📜 ${esc(W('diaryTitle', 'El diario del viaje'))}</div>`;
 
   days.forEach((d, i) => { h += dayCard(d, i); });
-  h += scoreboard() + avisoPlan() + botonSeparar() + `</main>`;
+  h += scoreboard() + avisoPlan() + panelClaude() + botonSeparar() + `</main>`;
   el('app').innerHTML = h;
 
   days.forEach((d, i) => { renderPhotos(i); renderDayMoments(i); (d.hunt?.items || []).forEach((_, j) => renderStatue(i, j)); updateHuntBadge(i); });

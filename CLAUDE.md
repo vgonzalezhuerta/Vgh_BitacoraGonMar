@@ -52,6 +52,9 @@ Un viaje con itinerario puede ir partido en `plan-NNN.json` (lo escribe Claude, 
 de `D`; `D.doble` no es enumerable. Un `diario.json` que existe y no se lee **corta la apertura**: abrirlo vacío lo
 borraría al guardar. Reglas en `FORMATO-viajes.md` §0. **Claude no lee nunca el diario ni las fotos.**
 
+`compartePlan()` y `aceptaPlan()` llevan el plan a la app de Claude y lo traen de vuelta, sin conexión propia (decisión
+del usuario: nada de API). Se comparte siempre `D.doble.plan`, **nunca `D`**, que ya lleva mezclado el diario.
+
 `logistics` es la trastienda del viaje (presupuesto, hoteles, billetes, trámites): la app la guarda y la
 enseña aparte, nunca junto al viaje. El esquema, en `FORMATO-viajes.md` §3.ter; la plantilla para encargarle
 un viaje a un agente, en su §9.

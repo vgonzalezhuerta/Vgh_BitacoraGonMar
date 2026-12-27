@@ -207,6 +207,16 @@ completo del viaje.
 El esquema está en [FORMATO-viajes.md](FORMATO-viajes.md), §3.ter, y la plantilla completa para encargarle un
 viaje a un agente de IA —con la trastienda incluida— en su §9.
 
+## Cambiar el plan con Claude
+
+En los viajes separados en plan y diario, al final del todo:
+
+1. **📤 Compartir plan** manda el plan a la app de Claude. Solo el plan: ni reseñas, ni fotos, ni trastienda privada.
+2. Le dices qué quieres cambiar y te devuelve un plan nuevo.
+3. **📥 Importar plan** lo lee, como archivo o pegado, y enseña qué cambia. Al aceptar se guarda con el número siguiente.
+
+El plan anterior se conserva. La app no se conecta con Claude ni necesita clave.
+
 ## El recuerdo del viaje
 
 Cuando un viaje termina, el botón **🎁 Recuerdo** deja dos cosas en su carpeta:

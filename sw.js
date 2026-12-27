@@ -1,7 +1,7 @@
 /* Bitácoras de viaje — service worker
    Guarda la app y sus librerías para que funcione sin conexión.
    Sube VERSION cada vez que cambies index.html. */
-const VERSION = 'bitacoras-v33';
+const VERSION = 'bitacoras-v34';
 const SHELL = [
   './',
   './index.html',
