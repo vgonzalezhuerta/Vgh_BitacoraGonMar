@@ -945,12 +945,15 @@ function eligePlan() {
 }
 
 // Claude puede rodear el JSON de texto o de un bloque de código: vale lo que haya entre la primera llave y la última
-function extraePlan(texto) {
+function jsonDe(texto) {
   const a = texto.indexOf('{'), b = texto.lastIndexOf('}');
   if (a < 0 || b < a) throw new Error('ahí no hay ningún plan');
-  let p;
-  try { p = JSON.parse(texto.slice(a, b + 1)); }
+  try { return JSON.parse(texto.slice(a, b + 1)); }
   catch (_) { throw new Error('el plan está cortado o mal escrito. Pídele a Claude que te lo dé entero en un archivo'); }
+}
+
+function extraePlan(texto) {
+  const p = jsonDe(texto);
   const objeto = x => x && typeof x === 'object' && !Array.isArray(x);
   if (!objeto(p.trip) || !Array.isArray(p.days) || !p.days.length || !p.days.every(objeto)) throw new Error('le faltan los datos del viaje o los días');
   if (p.trip.id !== D.doble.plan.trip.id) throw new Error(`es de otro viaje («${p.trip.id || 'sin id'}»)`);
@@ -1010,6 +1013,66 @@ async function aceptaPlan() {
     await openTrip(i);
     status('✓ Guardado como ' + nombre);
   } catch (e) { status('No se pudo guardar el plan: ' + e.message, true); }
+}
+
+/* ─── PLAN RECIBIDO POR EL MENÚ DE COMPARTIR ───
+   El service worker lo deja en su caché y aquí se ofrece. Se conserva hasta que se revisa o se descarta, porque
+   al abrir la app puede faltar todavía el permiso de la carpeta. */
+let recibido = null;      // { texto, id, titulo }
+const cajaRecibido = () => caches.open('bitacoras-elegida');
+
+async function miraRecibido() {
+  if (!('caches' in window)) return;
+  const r = await (await cajaRecibido()).match('recibido');
+  if (!r) return;
+  const texto = await r.text();
+  try {
+    const t = jsonDe(texto).trip || {};
+    recibido = { texto, id: t.id, titulo: t.title || t.id || 'sin título' };
+  } catch (e) {
+    // En la barra y no en status(): los avisos del escaneo, que va a la vez, lo taparían
+    await olvidaRecibido();
+    barraRecibido(`<span>⚠️ Lo compartido no sirve: ${esc(e.message)}</span>
+      <button class="tb-btn" onclick="olvidaRecibido()">Cerrar</button>`);
+    return;
+  }
+  barraRecibido(`<span>📥 Ha llegado un plan: <b>${esc(recibido.titulo)}</b></span>
+    <button class="tb-btn primary" onclick="revisaRecibido()">Revisar</button>
+    <button class="tb-btn" onclick="olvidaRecibido()">Descartar</button>`);
+}
+
+function barraRecibido(html) {
+  const bar = document.createElement('div');
+  bar.className = 'recu-bar';
+  bar.id = 'recibido-bar';
+  bar.innerHTML = html;
+  document.body.appendChild(bar);
+}
+
+async function olvidaRecibido() {
+  recibido = null;
+  const b = el('recibido-bar');
+  if (b) b.remove();
+  await (await cajaRecibido()).delete('recibido');
+}
+
+async function revisaRecibido() {
+  if (!recibido) return;
+  if (!rootHandle) { status('Conecta primero tu carpeta con el botón 📁 de arriba y vuelve a pulsar Revisar', true); return; }
+  if (escaneando) { status('Aún estoy leyendo tus viajes. Prueba en unos segundos', true); return; }
+  if (dayDraft) { status('Termina o cancela antes el momento que estás escribiendo', true); return; }
+  const suyo = t => t.data && t.data.trip && t.data.trip.id === recibido.id;
+  const i = tripHandles.findIndex(t => suyo(t) && t.data.doble);
+  if (i < 0) {
+    status(tripHandles.some(suyo) ? 'Ese viaje está en un solo archivo. Ábrelo y pulsa «Separar plan y diario» al final'
+      : `No hay ningún viaje «${recibido.titulo}» en tu carpeta. Crea su carpeta y guarda dentro el plan como plan-001.json`, true);
+    return;
+  }
+  const texto = recibido.texto;
+  await openTrip(i);
+  revisaPlan(texto);
+  if (planNuevo && el('panel-claude')) el('panel-claude').scrollIntoView();
+  await olvidaRecibido();
 }
 
 const botonSeparar = () => D.doble ? '' : `<div class="panel"><div class="panel-label">🤝 Preparar este viaje con Claude</div>
@@ -4639,6 +4702,7 @@ window.addEventListener('unhandledrejection', e => {
     } catch (_) {}
   }
   showLibrary();
+  miraRecibido().catch(e => status('No se pudo leer lo compartido: ' + e.message, true));
 })();
 </script>
 </body>

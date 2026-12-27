@@ -215,6 +215,9 @@ En los viajes separados en plan y diario, al final del todo:
 2. Le dices qué quieres cambiar y te devuelve un plan nuevo.
 3. **📥 Importar plan** lo lee, como archivo o pegado, y enseña qué cambia. Al aceptar se guarda con el número siguiente.
 
+En Android, con la app instalada, también vale al revés: en Claude, comparte el archivo del plan y elige GonMar. La app
+se abre con un aviso para revisarlo.
+
 El plan anterior se conserva. La app no se conecta con Claude ni necesita clave.
 
 ## El recuerdo del viaje

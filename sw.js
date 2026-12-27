@@ -1,7 +1,7 @@
 /* Bitácoras de viaje — service worker
    Guarda la app y sus librerías para que funcione sin conexión.
    Sube VERSION cada vez que cambies index.html. */
-const VERSION = 'bitacoras-v34';
+const VERSION = 'bitacoras-v35';
 const SHELL = [
   './',
   './index.html',
@@ -51,11 +51,23 @@ self.addEventListener('activate', e => {
   })());
 });
 
+// Lo que llega por el menú de compartir de Android. Se deja apuntado y lo recoge la página: aquí no hay acceso a la
+// carpeta. Va en la caché MARCA porque es la única que sobrevive a un cambio de versión.
+async function recibe(req) {
+  try {
+    const f = await req.formData(), a = f.get('plan');
+    const texto = a && a.size ? (a.size < 5e6 ? await a.text() : '') : String(f.get('texto') || '');
+    await (await caches.open(MARCA)).put('recibido', new Response(texto));
+  } catch (x) { /* la app se abre igual y se puede importar a mano */ }
+  return Response.redirect(self.registration.scope, 303);
+}
+
 // Caché primero, y solo la de la versión elegida: lo publicado después no entra por aquí. La red queda para lo que falte.
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/compartido')) { e.respondWith(recibe(req)); return; }
+  if (req.method !== 'GET') return;
   if (EXTERNOS.some(h => url.hostname.endsWith(h))) {
     // Teselas del mapa: primero la caché, y se refresca por detrás
     e.respondWith((async () => {
