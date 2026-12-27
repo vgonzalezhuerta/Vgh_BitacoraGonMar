@@ -238,6 +238,37 @@ textarea:focus{outline:none;border-color:var(--accent)}
 #leaflet-map.picking{outline:3px solid var(--accent);cursor:crosshair}
 #leaflet-map.mundi{height:min(68vh,560px)}
 
+/* ───── TRASTIENDA ───── */
+.log-aviso{background:#00000012;border-left:3px solid var(--line);padding:.6rem .9rem;border-radius:0 6px 6px 0;
+  font-size:.86rem;color:#6b5a3a;margin-bottom:1.2rem}
+.log-fila{display:flex;justify-content:space-between;gap:.8rem;align-items:baseline;
+  padding:.55rem 0;border-bottom:1px solid #d9c99f66}
+.log-fila:last-child{border-bottom:0}
+.log-fila .que{flex:1;min-width:0}
+.log-fila .nota{display:block;font-size:.78rem;color:#7a6a52;margin-top:.1rem}
+.log-eur{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.log-total{display:flex;justify-content:space-between;align-items:baseline;gap:.8rem;
+  margin-top:.7rem;padding-top:.7rem;border-top:2px solid var(--line);font-family:var(--display);font-size:1.15rem}
+.log-estado{font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  border-radius:10px;padding:.1rem .45rem;margin-left:.4rem;white-space:nowrap}
+.log-estado.pagado{background:#1d6b3a;color:#d6f0de}
+.log-estado.reservado{background:var(--alt);color:#fff}
+.log-estado.pendiente{background:#8a6914;color:#ffeec2}
+.log-estado.elegida{background:#1d6b3a;color:#d6f0de}
+.log-estado.descartada{background:#6b5a4a;color:#e8ded2}
+.log-estado.en-estudio{background:var(--alt);color:#fff}
+.log-ficha{border:1px solid #d9c99f;border-radius:8px;padding:.75rem .85rem;margin-bottom:.6rem;background:#fffdf7}
+.log-ficha:last-child{margin-bottom:0}
+.log-ficha h4{font-family:var(--display);font-size:1.05rem;color:var(--panel);margin:0 0 .2rem}
+.log-ficha dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .7rem;margin:.4rem 0 0;font-size:.85rem}
+.log-ficha dt{color:#7a6a52}
+.log-ficha dd{margin:0;overflow-wrap:anywhere}
+.log-check{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px solid #d9c99f66}
+.log-check:last-child{border-bottom:0}
+.log-check input{margin-top:.25rem;width:1.1rem;height:1.1rem;flex:0 0 auto}
+.log-check.hecho span{text-decoration:line-through;opacity:.55}
+.log-cuando{display:block;font-size:.78rem;color:#7a6a52}
+
 /* ───── RECUERDO ───── */
 .recu-fondo{position:fixed;inset:0;background:rgba(4,14,26,.88);z-index:90;display:flex;align-items:center;
   justify-content:center;padding:1rem;overflow:auto}
@@ -370,6 +401,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
   <button class="tb-btn" id="btn-library" onclick="showLibrary()" style="display:none">🗂️ Mis viajes</button>
   <button class="tb-btn" id="btn-pdf" onclick="generatePDF()" style="display:none">📄 PDF</button>
   <button class="tb-btn" id="btn-recuerdo" onclick="showKeepsake()" style="display:none">🎁 Recuerdo</button>
+  <button class="tb-btn" id="btn-log" onclick="showLogistics()" title="La trastienda del viaje" style="display:none">🧰 Trastienda</button>
   <button class="tb-btn" id="btn-zip" onclick="exportZip()" style="display:none">⬇ Copia</button>
   <button class="tb-btn" id="btn-install" onclick="installApp()" style="display:none">⬛ Instalar</button>
   <button class="tb-btn" id="btn-retry" onclick="retryPending()" title="Reintentar imágenes que faltan" style="display:none">↻</button>
@@ -494,7 +526,8 @@ async function ensurePermission(handle, mode = 'readwrite') {
 // un escalón (formulario → su lista → viajes). Desde viajes ya sí cierra.
 let pantallaActual = { v: 'viajes' };
 const PADRE = { 'cerveza-form': 'cervezas', 'importar': 'cervezas', 'momento-form': 'momentos',
-  'cervezas': 'viajes', 'momentos': 'viajes', 'viaje': 'viajes', 'mundi': 'viajes' };
+  'cervezas': 'viajes', 'momentos': 'viajes', 'viaje': 'viajes', 'mundi': 'viajes',
+  'trastienda': 'viaje' };
 
 function marcaPantalla(v) {
   pantallaActual = v;
@@ -513,6 +546,7 @@ window.addEventListener('popstate', () => {
   if (!padre) return;                              // en la raíz: que atrás cierre la app
   if (padre === 'cervezas') showBeers();
   else if (padre === 'momentos') showMoments();
+  else if (padre === 'viaje' && D) repinta();
   else showLibrary();
 });
 
@@ -676,7 +710,7 @@ function showWorldMap() {
   tripDir = null; D = null;
   marcaPantalla({ v: 'mundi' });
   applyTheme('crucero');
-  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = 'none';
+  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-log').style.display = 'none';
   el('btn-library').style.display = '';
   el('score-bar').style.display = 'none';
 
@@ -801,7 +835,7 @@ async function showLibrary() {
   tripDir = null; D = null;
   marcaPantalla({ v: 'viajes' });
   applyTheme('crucero');
-  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = 'none';
+  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-log').style.display = 'none';
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
@@ -976,7 +1010,7 @@ const fmtDate = iso => {
 async function showMoments() {
   tripDir = null; D = null; momDraft = null;
   applyTheme('crucero');
-  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = 'none';
+  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-log').style.display = 'none';
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
@@ -1273,7 +1307,7 @@ function beerCard(b) {
 async function showBeers() {
   tripDir = null; D = null; beerDraft = null;
   applyTheme('crucero');
-  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = 'none';
+  el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-log').style.display = 'none';
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
@@ -2417,11 +2451,151 @@ async function loadFull(key) {
 function W(key, fallback) { return (D.trip?.wording || {})[key] || fallback; }
 
 // Un viaje se pinta como itinerario o como álbum, según lo que traiga su bitacora.json
-function repinta() { return esAlbum(D) ? renderAlbum() : renderTrip(); }
+/* ─── LA TRASTIENDA ───────────────────────────────────────
+   Presupuestos, hoteles, transportes y trámites: lo necesario para planificar
+   y lo último que apetece ver en un cuaderno de viaje. Vive en `logistics`
+   dentro del bitacora.json, se guarda y se respalda con el resto, pero no sale
+   ni en el viaje, ni en el PDF, ni en el recuerdo, ni en el póster.
+   ═══════════════════════════════════════════════════════ */
+const LOG_PARTES = ['budget', 'stays', 'transport', 'alternatives', 'todo'];
+
+function hayLogistica() {
+  const L = D && D.logistics;
+  if (!L) return false;
+  return !!L.notes || LOG_PARTES.some(k => Array.isArray(L[k]) && L[k].length);
+}
+
+const LOG_ICONO = { vuelo: '✈️', tren: '🚆', coche: '🚗', barco: '⛴️', bus: '🚌', autobus: '🚌', taxi: '🚕' };
+
+function eur(n, moneda) {
+  if (n == null || n === '' || isNaN(Number(n))) return '';
+  try { return new Intl.NumberFormat('es-ES', { style: 'currency', currency: moneda || 'EUR',
+    maximumFractionDigits: 2 }).format(Number(n)); }
+  catch (_) { return Number(n).toFixed(2) + ' ' + (moneda || 'EUR'); }
+}
+
+// Una fecha suelta se pinta sin hora; una con hora, con ella. Y se le añade el
+// mediodía a las sueltas: `new Date('2026-06-25')` es medianoche UTC y se va al día
+// anterior en medio mundo.
+function logCuando(iso) {
+  if (!iso) return '';
+  const conHora = /T\d\d:\d\d/.test(iso);
+  const d = new Date(conHora ? iso : iso + 'T12:00:00');
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+    + (conHora ? ' · ' + d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '');
+}
+
+// El estado llega escrito a mano ("en estudio"), y eso no vale como clase CSS
+const logClase = v => sinTildes(v).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+function logFicha(titulo, sub, campos) {
+  const filas = campos.filter(c => c[1]).map(c => `<dt>${esc(c[0])}</dt><dd>${esc(c[1])}</dd>`).join('');
+  return `<div class="log-ficha">
+    <h4>${esc(titulo || 'Sin nombre')}</h4>
+    ${sub ? `<div class="log-cuando">${esc(sub)}</div>` : ''}
+    ${filas ? `<dl>${filas}</dl>` : ''}
+  </div>`;
+}
+
+function showLogistics() {
+  if (!D) { showLibrary(); return; }
+  marcaPantalla({ v: 'trastienda' });
+  el('score-bar').style.display = 'none';
+  const L = D.logistics || {};
+  const moneda = L.currency || 'EUR';
+  const tr = D.trip || {};
+  let h = `<div class="library">
+    <div class="lib-title">La trastienda</div>
+    <div class="lib-sub">${esc(tr.title || 'Este viaje')}</div>
+    <div class="log-aviso">Lo de aquí no sale en el viaje, ni en el PDF, ni en el recuerdo, ni en el póster.
+      Se guarda en el <code>bitacora.json</code> y entra en la copia ZIP.</div>`;
+
+  const gasto = (L.budget || []).filter(x => x);
+  if (gasto.length) {
+    const total = gasto.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    h += `<div class="panel"><div class="panel-label">💰 Presupuesto</div>
+      ${gasto.map(x => `<div class="log-fila">
+        <span class="que">${esc(x.concept || '')}
+          ${x.status ? `<span class="log-estado ${logClase(x.status)}">${esc(x.status)}</span>` : ''}
+          ${x.note ? `<span class="nota">${esc(x.note)}</span>` : ''}</span>
+        <span class="log-eur">${esc(eur(x.amount, moneda))}</span></div>`).join('')}
+      <div class="log-total"><span>Total</span><span>${esc(eur(total, moneda))}</span></div></div>`;
+  }
+
+  const camas = (L.stays || []).filter(x => x);
+  if (camas.length) {
+    h += `<div class="panel"><div class="panel-label">🛏️ Dónde dormimos</div>
+      ${camas.map(x => logFicha(x.name, [x.place, x.in && logCuando(x.in), x.out && ('→ ' + logCuando(x.out))]
+        .filter(Boolean).join(' · '), [
+          ['Dirección', x.address], ['Teléfono', x.phone], ['Localizador', x.booking],
+          ['Precio', eur(x.amount, moneda)], ['Nota', x.note]])).join('')}</div>`;
+  }
+
+  const viajes = (L.transport || []).filter(x => x);
+  if (viajes.length) {
+    h += `<div class="panel"><div class="panel-label">🎫 Cómo nos movemos</div>
+      ${viajes.map(x => logFicha(
+        `${LOG_ICONO[String(x.kind || '').toLowerCase()] || '🎫'} ${x.title || x.kind || ''}`,
+        [x.depart && logCuando(x.depart), x.arrive && ('→ ' + logCuando(x.arrive))].filter(Boolean).join(' '), [
+          ['Compañía', x.operator], ['Localizador', x.booking], ['Asientos', x.seats],
+          ['Precio', eur(x.amount, moneda)], ['Nota', x.note]])).join('')}</div>`;
+  }
+
+  const otras = (L.alternatives || []).filter(x => x);
+  if (otras.length) {
+    h += `<div class="panel"><div class="panel-label">🔀 Lo que se barajó</div>
+      ${otras.map(x => `<div class="log-fila"><span class="que">${esc(x.title || '')}
+        ${x.verdict ? `<span class="log-estado ${logClase(x.verdict)}">${esc(x.verdict)}</span>` : ''}
+        ${x.why ? `<span class="nota">${esc(x.why)}</span>` : ''}</span></div>`).join('')}</div>`;
+  }
+
+  const tareas = (L.todo || []).filter(x => x);
+  if (tareas.length) {
+    const quedan = tareas.filter(x => !x.done).length;
+    h += `<div class="panel"><div class="panel-label">✅ Antes de salir</div>
+      ${tareas.map((x, i) => `<label class="log-check ${x.done ? 'hecho' : ''}">
+        <input type="checkbox" ${x.done ? 'checked' : ''} onchange="marcaTarea(${i}, this.checked)">
+        <span>${esc(x.title || '')}${x.due ? `<span class="log-cuando">${esc(logCuando(x.due))}</span>` : ''}</span>
+      </label>`).join('')}
+      <div class="log-total"><span>Pendientes</span><span>${quedan} de ${tareas.length}</span></div></div>`;
+  }
+
+  if (L.notes) {
+    h += `<div class="panel"><div class="panel-label">📝 Notas sueltas</div>
+      <div style="white-space:pre-wrap">${esc(L.notes)}</div></div>`;
+  }
+
+  if (!hayLogistica()) {
+    h += `<div class="lib-empty"><h2>Este viaje no trae trastienda</h2>
+      <p>Se rellena en el <code>bitacora.json</code>, en una clave <code>logistics</code> junto a
+        <code>trip</code> y <code>days</code>: presupuesto, alojamientos, transportes, alternativas y trámites.</p>
+      <p style="font-size:.82rem;color:#6b5a3a">El esquema está en <code>FORMATO-viajes.md</code>, §3.ter.</p></div>`;
+  }
+
+  h += `<button class="tb-btn" onclick="repinta()">← Volver al viaje</button></div>`;
+  el('app').innerHTML = h;
+}
+
+// Lo único que se puede tocar desde aquí: ir tachando lo que ya está hecho
+async function marcaTarea(i, hecho) {
+  const t = ((D.logistics || {}).todo || [])[i];
+  if (!t) return;
+  t.done = !!hecho;
+  await save();
+  showLogistics();
+  status(hecho ? '✓ Hecho' : 'Vuelta a pendientes');
+}
+
+function repinta() {
+  marcaPantalla({ v: 'viaje' });
+  return esAlbum(D) ? renderAlbum() : renderTrip();
+}
 
 function renderTrip() {
   const tr = D.trip || {}, th = applyTheme(tr.theme);
   el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-library').style.display = '';
+  el('btn-log').style.display = hayLogistica() ? '' : 'none';
   el('score-bar').style.display = '';
   document.title = 'Bitácora · ' + (tr.title || '');
 
@@ -3089,6 +3263,7 @@ const entradas = () => (D.entries || []).slice().sort((a, b) => (a.date || '9999
 function renderAlbum() {
   const tr = D.trip || {}, th = applyTheme(tr.theme);
   el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-library').style.display = '';
+  el('btn-log').style.display = hayLogistica() ? '' : 'none';
   el('score-bar').style.display = '';
   document.title = 'Bitácora · ' + (tr.title || '');
 
