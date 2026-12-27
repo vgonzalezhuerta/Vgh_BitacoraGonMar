@@ -704,18 +704,203 @@ async function scanTrips(alPintar) {
     const hallados = [];
     await enLotes(carpetas, 2, async entry => {
       try {
-        const fh = await entry.getFileHandle('bitacora.json');
-        const data = JSON.parse(await (await fh.getFile()).text());
+        const data = await leeViaje(entry);
         const resumen = resumenViaje(data, entry.name);
         hallados.push({ handle: entry, data, folder: entry.name, resumen, status: tripStatus(data) });
         tripHandles = ordenaViajes(hallados.slice());
         if (alPintar) alPintar();
-      } catch (_) { /* subcarpeta sin bitácora: se ignora */ }
+      } catch (e) { if (!noExiste(e)) status(`${entry.name}: ${e.message}`, true); /* sin viaje dentro: se ignora */ }
     });
     tripHandles = ordenaViajes(hallados);
     idbSet('h', claveIndice(), tripHandles.map(t => ({ ...t.resumen, status: t.status }))).catch(() => {});
   } finally { escaneando = false; }
   if (alPintar) alPintar();
+}
+
+/* ─── PLAN Y DIARIO ───────────────────────────────────────
+   Un viaje colaborativo son dos archivos en la misma carpeta:
+     plan-NNN.json  lo escribe quien prepara el viaje (Claude). La app nunca lo toca y usa el de número más alto.
+     diario.json    lo escribe la app: reseñas, fotos, capturas, momentos, estado y datos privados.
+   Los une trip.id (en el diario, `viaje`) y los id de cada día, objetivo y trámite, no su posición:
+   el plan puede reordenarse sin que una foto cambie de día.
+   En memoria D sigue siendo un único objeto por posición; solo se traduce al leer y al guardar.
+   Si hay bitacora.json manda él: es el formato de siempre, en un solo archivo.
+   ═══════════════════════════════════════════════════════ */
+const ES_PLAN = /^plan-(\d+)\.json$/i;
+const noExiste = e => e && e.name === 'NotFoundError';
+const CLAVES_ESTADO = ['visited', 'journals', 'caught', 'photoFiles', 'statueFiles', 'moments'];
+const copia = x => JSON.parse(JSON.stringify(x));
+const aBlob = x => new Blob([JSON.stringify(x, null, 2)], { type: 'application/json' });
+
+async function leeJSON(dir, nombre) {
+  return JSON.parse(await (await (await dir.getFileHandle(nombre)).getFile()).text());
+}
+
+async function planesDe(dir) {
+  const r = [];
+  for await (const e of dir.values()) {
+    const m = e.kind === 'file' && ES_PLAN.exec(e.name);
+    if (m) r.push({ nombre: e.name, n: +m[1] });
+  }
+  return r.sort((a, b) => b.n - a.n);
+}
+
+// Pone id a lo que no lo traiga y deshace repetidos
+function ponIds(plan) {
+  const unico = (usados, id) => { let x = id, k = 2; while (usados.has(x)) x = id + '~' + k++; usados.add(x); return x; };
+  const limpia = s => String(s).replace(/\//g, '-');
+  const dias = new Set(), tareas = new Set();
+  (plan.days || []).forEach((d, i) => {
+    d.id = unico(dias, limpia(d.id || 'dia-' + (d.n || i + 1)));
+    const objetivos = new Set();
+    (d.hunt?.items || []).forEach((it, j) => { it.id = unico(objetivos, limpia(it.id || 'objetivo-' + (j + 1))); });
+  });
+  ((plan.logistics || {}).todo || []).forEach((t, i) => { t.id = unico(tareas, limpia(t.id || slug(t.title || '') || 'tramite-' + (i + 1))); });
+  return plan;
+}
+
+// Lee un viaje, venga en uno o en dos archivos. Lanza NotFoundError si la carpeta no es un viaje.
+async function leeViaje(dir) {
+  try { return await leeJSON(dir, 'bitacora.json'); } catch (e) { if (!noExiste(e)) throw e; }
+  const planes = await planesDe(dir);
+  if (!planes.length) throw new DOMException('sin viaje', 'NotFoundError');
+  let plan = null, nombre = '', fallo = null;
+  for (const p of planes) {          // un plan a medio sincronizar no debe dejar sin viaje: vale el anterior
+    try {
+      const x = await leeJSON(dir, p.nombre);
+      if (!x.trip || !x.trip.id || !Array.isArray(x.days) || !x.days.length) throw new Error('incompleto');
+      plan = x; nombre = p.nombre; break;
+    } catch (e) { fallo = fallo || p.nombre; }
+  }
+  if (!plan) throw new Error('ningún plan se puede leer');
+  // Solo «no existe» significa diario nuevo. Cualquier otro fallo corta: abrirlo vacío acabaría borrándolo al guardar.
+  let diario = null;
+  try { diario = await leeJSON(dir, 'diario.json'); }
+  catch (e) { if (!noExiste(e)) throw new Error('no se puede leer diario.json'); }
+  if (diario && diario.viaje !== plan.trip.id) throw new Error(`diario.json es del viaje «${diario.viaje}» y ${nombre} es de «${plan.trip.id}»`);
+  return juntaViaje(plan, diario || {}, nombre, fallo);
+}
+
+function juntaViaje(plan, diario, nombre, fallo) {
+  ponIds(plan);
+  const D2 = copia(plan);
+  D2.visited = [];
+  CLAVES_ESTADO.slice(1).forEach(k => { D2[k] = {}; });
+  const sueltas = { visited: [] };
+  CLAVES_ESTADO.slice(1).forEach(k => { sueltas[k] = {}; });
+
+  const dia = {}, objetivo = {};
+  plan.days.forEach((d, i) => { dia[d.id] = i; (d.hunt?.items || []).forEach((it, j) => { objetivo[d.id + '/' + it.id] = i + '-' + j; }); });
+  (diario.visited || []).forEach(id => { if (id in dia) D2.visited[dia[id]] = true; else sueltas.visited.push(id); });
+  ['journals', 'moments'].forEach(k => Object.entries(diario[k] || {}).forEach(([id, v]) => {
+    if (id in dia) D2[k][dia[id]] = v; else sueltas[k][id] = v;
+  }));
+  ['caught', 'statueFiles'].forEach(k => Object.entries(diario[k] || {}).forEach(([id, v]) => {
+    if (id in objetivo) D2[k][objetivo[id]] = v; else sueltas[k][id] = v;
+  }));
+  Object.entries(diario.photoFiles || {}).forEach(([id, v]) => {
+    const c = id.lastIndexOf('/'), d = id.slice(0, c);
+    if (d in dia) D2.photoFiles[`day-${dia[d]}-${id.slice(c + 1)}`] = v; else sueltas.photoFiles[id] = v;
+  });
+
+  if (diario.estado === 'auto') delete D2.trip.status;
+  else if (diario.estado) D2.trip.status = diario.estado;
+  if (Array.isArray(diario.crew)) D2.trip.crew = diario.crew;
+
+  // Trastienda: la del plan más la privada del diario, que no sale nunca de él
+  const suyas = D2.logistics || {}, mias = diario.logistics;
+  (suyas.todo || []).forEach(t => { if (t.id in (diario.tareas || {})) t.done = diario.tareas[t.id]; });
+  if (mias) {
+    const L = D2.logistics = { ...mias, ...suyas };
+    LOG_PARTES.forEach(k => { L[k] = [...(suyas[k] || []), ...(mias[k] || [])]; });
+    L.notes = [suyas.notes, mias.notes].filter(Boolean).join('\n\n');
+  }
+  // no enumerable: ni se guarda ni entra en la copia
+  Object.defineProperty(D2, 'doble', { value: { plan, diario, nombre, fallo, sueltas } });
+  return D2;
+}
+
+// Lo contrario de juntaViaje: de posiciones a id, y solo lo que es del diario
+function sacaDiario(data) {
+  const { plan, diario, nombre, sueltas } = data.doble;
+  const r = { schemaVersion: 1, viaje: plan.trip.id, plan: nombre };
+  const idDia = i => plan.days[i].id;
+  const idObj = k => { const [i, j] = k.split('-'); return idDia(i) + '/' + plan.days[i].hunt.items[j].id; };
+  r.visited = [...sueltas.visited, ...plan.days.filter((_, i) => data.visited[i]).map(d => d.id)];
+  ['journals', 'moments'].forEach(k => { r[k] = { ...sueltas[k] }; Object.entries(data[k]).forEach(([i, v]) => { r[k][idDia(i)] = v; }); });
+  ['caught', 'statueFiles'].forEach(k => { r[k] = { ...sueltas[k] }; Object.entries(data[k]).forEach(([i, v]) => { r[k][idObj(i)] = v; }); });
+  r.photoFiles = { ...sueltas.photoFiles };
+  Object.entries(data.photoFiles).forEach(([k, v]) => { const [, i, n] = k.split('-'); r.photoFiles[idDia(i) + '/' + n] = v; });
+
+  const st = (data.trip || {}).status;
+  if (st !== plan.trip.status) r.estado = st || 'auto';
+  if (Array.isArray(diario.crew)) r.crew = diario.crew;
+  r.tareas = { ...(diario.tareas || {}) };
+  const deCada = (plan.logistics || {}).todo || [];
+  deCada.forEach((t, i) => {
+    const hecho = !!data.logistics.todo[i].done;
+    if (hecho !== !!t.done) r.tareas[t.id] = hecho; else delete r.tareas[t.id];
+  });
+  if (diario.logistics) r.logistics = diario.logistics;   // sus trámites son los mismos objetos: ya llevan la marca
+  return r;
+}
+
+function avisoPlan() {
+  const x = D.doble;
+  if (!x) return '';
+  const s = x.sueltas;
+  const textos = [...Object.values(s.journals), ...Object.values(s.moments).flat().map(m => [m.place, m.text].filter(Boolean).join(': '))].filter(Boolean);
+  const fotos = Object.keys(s.photoFiles).length + Object.keys(s.statueFiles).length + Object.values(s.moments).flat().reduce((n, m) => n + (m.photos || []).length, 0);
+  let h = `<div class="map-hint">🤝 Plan: ${esc(x.nombre)} · Tu diario se guarda aparte, en diario.json</div>`;
+  if (x.fallo) h += `<div class="panel"><b>⚠️ ${esc(x.fallo)} no se puede leer.</b> Estás viendo ${esc(x.nombre)}. Puede que aún se esté sincronizando.</div>`;
+  if (textos.length || fotos) h += `<div class="panel"><div class="panel-label">🗂️ De días que ya no están en el plan</div>
+    ${textos.map(t => `<p>${esc(t)}</p>`).join('')}${fotos ? `<p>${fotos} foto(s) guardadas en la carpeta del viaje.</p>` : ''}
+    <p style="font-size:.8rem">No se ha borrado nada. Si el día vuelve al plan, vuelve con él.</p></div>`;
+  return h;
+}
+
+const botonSeparar = () => D.doble ? '' : `<div class="panel"><div class="panel-label">🤝 Preparar este viaje con Claude</div>
+  <p>Separa el viaje en dos archivos de esta misma carpeta: el plan, que escribe Claude, y tu diario, que solo escribe la app.
+  Los nombres, la trastienda, las reseñas y las fotos pasan al diario.</p>
+  <button class="tb-btn primary" onclick="separaViaje()">Separar plan y diario</button></div>`;
+
+async function separaViaje() {
+  if (!D || D.doble || esAlbum(D)) return;
+  if (!confirm('¿Separar este viaje en plan y diario? El bitacora.json de ahora se conserva como bitacora-original.json.')) return;
+  try {
+    if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
+    clearTimeout(saveTimer);
+    let hay = true;
+    try { await tripDir.getFileHandle('diario.json'); } catch (e) { if (noExiste(e)) hay = false; else throw e; }
+    if (hay) { status('Ya hay un diario.json en la carpeta: no lo toco', true); return; }
+
+    const plan = copia(D);
+    CLAVES_ESTADO.forEach(k => delete plan[k]);
+    if (!plan.trip.id) plan.trip.id = slug(plan.trip.title || tripDir.name) || 'viaje';
+    const diario = {};
+    if (plan.trip.crew) { diario.crew = plan.trip.crew; delete plan.trip.crew; }
+    if (plan.logistics) { diario.logistics = plan.logistics; delete plan.logistics; }
+    if (plan.trip.status) { diario.estado = plan.trip.status; delete plan.trip.status; }
+    const n = ((await planesDe(tripDir))[0]?.n || 0) + 1;
+    const nombre = `plan-${String(n).padStart(3, '0')}.json`;
+    const nuevo = juntaViaje(plan, diario, nombre);
+    CLAVES_ESTADO.forEach(k => { nuevo[k] = copia(D[k]); });
+
+    // El original se borra lo último, y solo si los tres archivos nuevos se leen bien
+    const escribe = async (f, x) => {
+      await writeFile(f, aBlob(x));
+      if (JSON.stringify(await leeJSON(tripDir, f)) !== JSON.stringify(x)) throw new Error(f + ' no se ha guardado bien');
+    };
+    await escribe('bitacora-original.json', D);
+    await escribe(nombre, nuevo.doble.plan);
+    await escribe('diario.json', sacaDiario(nuevo));
+    await tripDir.removeEntry('bitacora.json');
+
+    const i = tripHandles.findIndex(t => t.folder === tripDir.name);
+    tripHandles[i].data = await leeViaje(tripDir);
+    await openTrip(i);
+    status('✓ Separado en ' + nombre + ' y diario.json');
+  } catch (e) { status('No se pudo separar: ' + e.message + '. Tu bitácora sigue como estaba.', true); }
 }
 
 /* ─── PANTALLA: MAPAMUNDI ─── */
@@ -964,7 +1149,7 @@ async function abreViaje(folder, destino) {
     if (!t.handle) t.handle = await rootHandle.getDirectoryHandle(folder);
     if (!t.data) {
       status('Abriendo…');
-      t.data = JSON.parse(await (await (await t.handle.getFileHandle('bitacora.json')).getFile()).text());
+      t.data = await leeViaje(t.handle);
       t.resumen = resumenViaje(t.data, folder);
       t.status = tripStatus(t.data);
     }
@@ -2564,7 +2749,7 @@ function showLogistics() {
     <div class="lib-title">La trastienda</div>
     <div class="lib-sub">${esc(tr.title || 'Este viaje')}</div>
     <div class="log-aviso">Lo de aquí no sale en el viaje, ni en el PDF, ni en el recuerdo, ni en el póster.
-      Se guarda en el <code>bitacora.json</code> y entra en la copia ZIP.</div>`;
+      Se guarda en la carpeta del viaje y entra en la copia ZIP.</div>`;
 
   const gasto = (L.budget || []).filter(x => x);
   if (gasto.length) {
@@ -2687,7 +2872,7 @@ function renderTrip() {
     <div class="section-heading">📜 ${esc(W('diaryTitle', 'El diario del viaje'))}</div>`;
 
   days.forEach((d, i) => { h += dayCard(d, i); });
-  h += scoreboard() + `</main>`;
+  h += scoreboard() + avisoPlan() + botonSeparar() + `</main>`;
   el('app').innerHTML = h;
 
   days.forEach((d, i) => { renderPhotos(i); renderDayMoments(i); (d.hunt?.items || []).forEach((_, j) => renderStatue(i, j)); updateHuntBadge(i); });
@@ -3597,8 +3782,8 @@ async function save() {
     saveTimer = setTimeout(async () => {
       try {
         if (!await ensurePermission(tripDir)) { status('Sin permiso para guardar', true); return res(); }
-        const blob = new Blob([JSON.stringify(D, null, 2)], { type: 'application/json' });
-        await writeFile('bitacora.json', blob);
+        if (D.doble) await writeFile('diario.json', aBlob(sacaDiario(D)));   // el plan no se toca nunca
+        else await writeFile('bitacora.json', aBlob(D));
       } catch (e) { status('No se pudo guardar: ' + e.message, true); }
       res();
     }, 250);
@@ -3706,7 +3891,10 @@ async function exportZip() {
   try {
     status('Preparando copia…');
     const zip = new JSZip();
-    zip.file('bitacora.json', JSON.stringify(D, null, 2));
+    if (D.doble) {
+      zip.file(D.doble.nombre, JSON.stringify(D.doble.plan, null, 2));
+      zip.file('diario.json', JSON.stringify(sacaDiario(D), null, 2));
+    } else zip.file('bitacora.json', JSON.stringify(D, null, 2));
     const all = { ...D.photoFiles };
     Object.entries(D.statueFiles).forEach(([k, v]) => all['s-' + k] = v);
     Object.values(D.moments || {}).forEach(lista =>

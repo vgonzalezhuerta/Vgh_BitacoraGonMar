@@ -47,6 +47,11 @@ Hay dos clases de viaje: con **itinerario** preparado (`days`, historia, rutas, 
 **vacaciones** (`trip.kind: "album"`, sin `days`, con tarjetas en `entries`). Los primeros los prepara un
 proyecto de Claude; los segundos los crea la propia app.
 
+Un viaje con itinerario puede ir partido en `plan-NNN.json` (lo escribe Claude, la app no lo toca) y `diario.json`
+(lo escribe la app). `leeViaje()`, `juntaViaje()` y `sacaDiario()` traducen entre los `id` del disco y las posiciones
+de `D`; `D.doble` no es enumerable. Un `diario.json` que existe y no se lee **corta la apertura**: abrirlo vacío lo
+borraría al guardar. Reglas en `FORMATO-viajes.md` §0. **Claude no lee nunca el diario ni las fotos.**
+
 `logistics` es la trastienda del viaje (presupuesto, hoteles, billetes, trámites): la app la guarda y la
 enseña aparte, nunca junto al viaje. El esquema, en `FORMATO-viajes.md` §3.ter; la plantilla para encargarle
 un viaje a un agente, en su §9.
