@@ -90,8 +90,17 @@ El botón atrás del móvil vuelve a la pantalla anterior: de un formulario a su
 y desde los viajes ya sí cierra la app. Con una foto ampliada, atrás la cierra sin moverte de sitio.
 
 En el móvil funciona igual, y de hecho es el uso principal: Chrome en Android abre la carpeta a través del
-proveedor de archivos del sistema, así que vale una carpeta de Google Drive sincronizada. En iPhone y iPad no,
+proveedor de archivos del sistema, así que vale una carpeta sincronizada con Syncthing. En iPhone y iPad no,
 porque Safari no trae la API que lee carpetas.
+
+### Si usas la app en dos dispositivos
+
+Al guardar, la app mira si el archivo cambió en otro dispositivo y junta los dos cambios. Si los dos tocaron la misma
+reseña, se quedan los dos textos, uno debajo del otro. Si tocaron otro dato igual, vale el de este dispositivo y la otra
+versión queda al lado como `… (conflicto <fecha>).json`.
+
+Si Syncthing ha dejado una copia `….sync-conflict-….json`, sale un aviso con el botón **Juntar las dos**. La copia no se
+pierde: pasa a la carpeta `.papelera`.
 
 ## Uso de la app
 
@@ -141,7 +150,7 @@ Todo se guarda en `Cervezas/cervezas.json` de tu carpeta raíz. La app crea la c
 ### Traer las cervezas de Google Keep
 
 Si venías apuntándolas en Keep, se importan de una vez. Es más cómodo hacerlo en un ordenador —hay que
-descomprimir un zip—, pero desde el móvil también vale si dejas la carpeta descomprimida en Drive:
+descomprimir un zip—, pero desde el móvil también vale si dejas la carpeta descomprimida en el móvil:
 
 1. Entra en [takeout.google.com](https://takeout.google.com), pulsa **No seleccionar ninguno** y marca solo
    **Keep**. Exporta y descarga el zip.
