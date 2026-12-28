@@ -32,6 +32,9 @@ Un viaje con itinerario puede ir en **dos archivos de la misma carpeta**. Es la 
 5. No incluyas `visited`, `journals`, `caught`, `photoFiles`, `statueFiles` ni `moments`. En `crew`, nada de nombres
    reales de menores: usa motes.
 
+Los archivos `diario (conflicto …).json`, `bitacora (conflicto …).json` y `*.sync-conflict-*.json` son otras versiones de lo
+que escribe la app: valen para ellos las mismas reglas que para `diario.json`.
+
 Lo escrito en un día que desaparece del plan no se pierde: la app lo enseña al final del viaje. Si en la carpeta hay
 un `bitacora.json`, manda él y los planes se ignoran; el botón **Separar plan y diario** hace el cambio. Los viajes de
 vacaciones siguen en un solo archivo.

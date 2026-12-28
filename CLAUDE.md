@@ -7,8 +7,8 @@ tesoros con puntos) y momentos sueltos. Sin backend, sin base de datos, sin buil
 
 Estas condicionan casi cada decisión. Antes de proponer un cambio, comprobar que no choca con ninguna:
 
-1. **Se usa desde Chrome en Android**, sobre una carpeta de Google Drive montada por el proveedor de
-   archivos del sistema. Es el escenario principal, no el de escritorio.
+1. **Se usa desde Chrome en Android**, sobre una carpeta local que sincroniza Syncthing (antes, Google Drive).
+   Es el escenario principal, no el de escritorio.
 2. **Todo el HTML, CSS y JS va en `index.html`**, en un solo archivo. Sin bundler, sin npm, sin frameworks.
    Se edita, se sube al repo y funciona.
 3. **Debe funcionar sin conexión y sin pedir nada fuera.** Las librerías van en `lib/`, sin CDN. La
@@ -111,7 +111,7 @@ Bloques principales, en orden dentro del `<script>`:
   antes de ver nada, y enseñar solo la primera sin salida dejaba las otras inalcanzables. `observaMiniaturas()`
   pide cada portada cuando su ficha se acerca a la pantalla; `miniaturaCerveza()` pinta el archivo tal cual y
   deja la miniatura cociéndose en segundo plano para la próxima visita; `enCola()` no deja pasar más de dos
-  lecturas de Drive a la vez. El mapa de la lista (`initBeerMap()`)
+  lecturas a la vez. El mapa de la lista (`initBeerMap()`)
   sigue al buscador; el del formulario (`initBeerFormMap()`) es de una sola cerveza y cualquier toque mueve su
   marcador. Los dos van con `zoomAnimation: false`: al cambiar de pantalla se destruye el mapa y una animación
   de zoom en vuelo revienta al terminar sobre un contenedor que ya no existe. `aplicaUbicaciones()` vuelca un
@@ -133,9 +133,15 @@ Bloques principales, en orden dentro del `<script>`:
   se va al final de la lista y no pinta línea de fecha en ningún sitio: ni en el álbum, ni en el globo del mapa,
   ni en el recuerdo.
   `repinta()` decide entre `renderTrip()` y `renderAlbum()`; todo lo demás (fotos, caché, ZIP, PDF) es común.
-- **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos: Drive en
+- **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos:
   Android sirve los archivos de uno en uno y con más concurrencia caducan.
-- **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`.
+- **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`. Los JSON propios **nunca se escriben a pelo**: pasan por
+  `guardaViaje()` o `guardaLista()`, que releen el archivo y, si cambió en otro dispositivo, juntan las tres versiones
+  (`junta()`: la leída, la de aquí y la de fuera). `BASE` recuerda el texto leído; todo lo que se lea del disco tiene que
+  apuntarse ahí con `apunta()`. Todo va por `enFila()`: no llamarla desde dentro (se bloquea). Un archivo que no se puede leer
+  no se pisa. `releeViaje()` y `releePantalla()` traen lo de fuera, sin tocar lo que esté sin guardar.
+- **Conflictos de Syncthing** — `buscaConflictos()`, `bannerConflictos()`, `resuelveConflicto()`: los `*.sync-conflict-*.json` se
+  avisan y se juntan solo si se pulsa; la copia va a `.papelera/`. Sin versión común, lo borrado puede volver.
 - **Mapa** — Leaflet, `initMap()`. Las rutas a pie aparecen al superar cierto zoom.
 - **Recuerdo** — `cuerpoRecuerdo()` y `docRecuerdo()` arman el documento del viaje (portada, días o tarjetas,
   diario, momentos, marcador). De ahí salen tres cosas: `generatePDF()` lo abre en una ventana y lanza el
