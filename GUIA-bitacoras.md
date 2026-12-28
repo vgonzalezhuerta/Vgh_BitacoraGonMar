@@ -108,9 +108,11 @@ pierde: pasa a la carpeta `.papelera`.
    pulsar *Reconectar*.
 2. Toca un viaje para abrirlo. Marca paradas visitadas, escribe reseñas, añade fotos del día y captura
    objetivos con la cámara.
-3. Todo se guarda al instante en el `bitacora.json` de ese viaje; las fotos se comprimen y se escriben como
+3. **✓ Tareas**, junto al estado del viaje, abre su lista en Global Manager; la primera vez la crea. Si cambias el nombre de la
+   carpeta del viaje, el enlace deja de encontrarlo.
+4. Todo se guarda al instante en el `bitacora.json` de ese viaje; las fotos se comprimen y se escriben como
    `.jpg` en su carpeta.
-4. **Copia** descarga un ZIP del viaje completo. **PDF** abre el diálogo de impresión: elige *Guardar como PDF*.
+5. **Copia** descarga un ZIP del viaje completo. **PDF** abre el diálogo de impresión: elige *Guardar como PDF*.
 
 La pestaña **Momentos** guarda instantes sueltos fuera de los viajes: fecha y hora, reseña, fotos y quién
 estaba. Van a `Momentos/momentos.json`, que la app crea sola la primera vez.

@@ -548,6 +548,7 @@ function marcaPantalla(v) {
 }
 
 window.addEventListener('popstate', () => {
+  if (location.hash.startsWith('#viaje=')) return;   // no es «atrás»: lo atiende hashchange
   const caja = el('lightbox');
   if (caja && caja.classList.contains('open')) {   // con una foto ampliada, atrás la cierra
     closeLightbox();
@@ -719,6 +720,7 @@ async function scanTrips(alPintar) {
     idbSet('h', claveIndice(), tripHandles.map(t => ({ ...t.resumen, status: t.status }))).catch(() => {});
   } finally { escaneando = false; }
   if (alPintar) alPintar();
+  abrePedido().catch(e => status('No se pudo abrir el viaje: ' + e.message, true));
   // Aparte y al final: recorrer las carpetas con todas sus fotos no debe retrasar la lista
   const antes = conflictos.length;
   await enLotes(tripHandles.slice(), 2, t => buscaConflictos(t.handle, t.folder).catch(() => {}));
@@ -1633,6 +1635,29 @@ async function abreViaje(folder, destino) {
     else goToDay(Number(destino.ref));
   }, 250);
 }
+
+// `#viaje=carpeta`: Global Manager abre así un viaje. Espera a que acabe el escaneo, que cambia la lista de viajes
+// mientras dura, y al permiso de la carpeta si falta.
+let viajePedido = null;
+function miraEnlace() {
+  const m = /^#viaje=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  try { viajePedido = decodeURIComponent(m[1]); } catch (e) { status('El enlace del viaje no se entiende', true); }
+  history.replaceState(history.state, '', location.pathname);
+}
+async function abrePedido() {
+  if (!viajePedido || !rootHandle || escaneando) return;
+  const folder = viajePedido;
+  viajePedido = null;
+  if (tripHandles.some(t => t.folder === folder)) await abreViaje(folder);
+  else status(`No encuentro el viaje «${folder}» en esta carpeta`, true);
+}
+window.addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#viaje=')) return;
+  miraEnlace();
+  history.replaceState({ bit: true }, '');
+  abrePedido().catch(e => status('No se pudo abrir el viaje: ' + e.message, true));
+});
 
 async function refreshLibrary() {
   if (!rootHandle) return;
@@ -3119,6 +3144,9 @@ function W(key, fallback) { return (D.trip?.wording || {})[key] || fallback; }
    cuarto caso que no saben ver: un viaje con fechas que al final no se hizo.
    Eso se marca a mano y manda sobre las fechas.
    ═══════════════════════════════════════════════════════ */
+// Global Manager busca la lista que enlaza a esta carpeta, o la crea. Va tras la almohadilla: nada de esto llega al servidor.
+const urlTareas = () => '../Vgh_GlobalManager/#viaje=' + encodeURIComponent(tripDir.name) + '&t=' + encodeURIComponent(D.trip?.title || tripDir.name);
+
 function barraEstado() {
   const actual = tripStatus(D);
   const aMano = !!ALIAS[String((D.trip || {}).status || '').trim().toLowerCase()];
@@ -3129,6 +3157,8 @@ function barraEstado() {
     ${aMano ? `<button class="est-chip auto" onclick="cambiaEstado('auto')"
         title="Volver a deducirlo de las fechas">↺ Automático</button>`
       : '<span class="est-auto">lo deducen las fechas</span>'}
+    <a class="est-chip" style="margin-left:auto;text-decoration:none" href="${esc(urlTareas())}" target="_blank" rel="noopener"
+      title="La lista de este viaje en Global Manager">✓ Tareas</a>
   </div>`;
 }
 
@@ -4934,6 +4964,7 @@ window.addEventListener('unhandledrejection', e => {
 
 /* ─── ARRANQUE ─── */
 (async function init() {
+  miraEnlace();
   await cacheInit();
   const saved = await recallRoot();
   if (saved) {

@@ -142,6 +142,8 @@ Bloques principales, en orden dentro del `<script>`:
   no se pisa. `releeViaje()` y `releePantalla()` traen lo de fuera, sin tocar lo que esté sin guardar.
 - **Conflictos de Syncthing** — `buscaConflictos()`, `bannerConflictos()`, `resuelveConflicto()`: los `*.sync-conflict-*.json` se
   avisan y se juntan solo si se pulsa; la copia va a `.papelera/`. Sin versión común, lo borrado puede volver.
+- **Tareas del viaje** — viven en Global Manager, no aquí. `urlTareas()` abre su lista y `miraEnlace()`/`abrePedido()` atienden
+  la vuelta (`#viaje=carpeta`). Siempre tras la almohadilla: en `?…` llegaría al servidor.
 - **Mapa** — Leaflet, `initMap()`. Las rutas a pie aparecen al superar cierto zoom.
 - **Recuerdo** — `cuerpoRecuerdo()` y `docRecuerdo()` arman el documento del viaje (portada, días o tarjetas,
   diario, momentos, marcador). De ahí salen tres cosas: `generatePDF()` lo abre en una ventana y lanza el
