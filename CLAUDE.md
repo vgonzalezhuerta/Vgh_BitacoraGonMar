@@ -144,6 +144,7 @@ Bloques principales, en orden dentro del `<script>`:
   avisan y se juntan solo si se pulsa; la copia va a `.papelera/`. Sin versión común, lo borrado puede volver.
 - **Tareas del viaje** — viven en Global Manager, no aquí. `urlTareas()` abre su lista y `miraEnlace()`/`abrePedido()` atienden
   la vuelta (`#viaje=carpeta`). Siempre tras la almohadilla: en `?…` llegaría al servidor.
+- **Permiso** — solo se puede pedir tras un gesto: `duerme()` deja la carpeta en espera y el primer toque llama a `reconecta()`.
 - **Mapa** — Leaflet, `initMap()`. Las rutas a pie aparecen al superar cierto zoom.
 - **Recuerdo** — `cuerpoRecuerdo()` y `docRecuerdo()` arman el documento del viaje (portada, días o tarjetas,
   diario, momentos, marcador). De ahí salen tres cosas: `generatePDF()` lo abre en una ventana y lanza el

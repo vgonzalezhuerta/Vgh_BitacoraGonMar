@@ -104,8 +104,8 @@ pierde: pasa a la carpeta `.papelera`.
 
 ## Uso de la app
 
-1. **Elegir carpeta** → selecciona tu carpeta raíz de viajes. Queda recordada: en visitas siguientes basta con
-   pulsar *Reconectar*.
+1. **Elegir carpeta** → selecciona tu carpeta raíz de viajes. Queda recordada: en visitas siguientes ves la
+   última lectura y, al primer toque, el navegador te pide el permiso. Si lo rechazas, pulsa *Reconectar*.
 2. Toca un viaje para abrirlo. Marca paradas visitadas, escribe reseñas, añade fotos del día y captura
    objetivos con la cámara.
 3. **✓ Tareas**, junto al estado del viaje, abre su lista en Global Manager; la primera vez la crea. Si cambias el nombre de la

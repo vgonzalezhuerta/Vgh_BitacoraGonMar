@@ -532,6 +532,50 @@ async function ensurePermission(handle, mode = 'readwrite') {
   } catch (_) { return false; }
 }
 
+/* ─── PERMISO DE LA CARPETA ───
+   El navegador lo retira al cerrar la app (y en Android a veces en segundo plano) y solo deja pedirlo tras un gesto,
+   nunca al cargar. Se pide con el primer toque, sea donde sea, y lo tocado hace además lo suyo. Si se rechaza no se
+   insiste: queda el botón de arriba. */
+let dormida = null;      // la carpeta recordada, mientras le falta el permiso
+let ofrecido = false;    // ya se pidió con el primer toque
+let pidiendo = null;     // el primer toque y lo tocado comparten el mismo aviso
+
+function duerme(carpeta) {
+  dormida = carpeta; ofrecido = false;
+  el('btn-root').textContent = '📁 Reconectar ' + carpeta.name;
+  el('btn-root').removeAttribute('onclick');
+  el('btn-root').onclick = async () => {
+    if (pickerBusy || await reconecta() || !dormida) return;
+    status('Permiso no concedido. Pulsa otra vez para elegir la carpeta a mano.', true);
+    el('btn-root').textContent = '📁 Elegir carpeta';
+    el('btn-root').onclick = pickRoot;
+  };
+}
+function reconecta() {
+  if (!dormida) return Promise.resolve(!!rootHandle);
+  if (!pidiendo) pidiendo = (async () => {
+    const carpeta = dormida, enViajes = pantallaActual.v === 'viajes', relee = !rootHandle || enViajes;
+    if (!await ensurePermission(carpeta) || dormida !== carpeta) return false;
+    dormida = null; rootHandle = carpeta;
+    el('btn-root').onclick = pickRoot;
+    el('btn-root').textContent = '📁 ' + carpeta.name;
+    el('btn-root').classList.add('connected');
+    if (relee && !escaneando) scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); })
+      .catch(e => status('No se pudieron releer los viajes: ' + e.message, true));
+    if (pantallaActual.v === 'viajes') showLibrary();
+    else releePantalla().catch(e => status('No se pudo releer la carpeta: ' + e.message, true));
+    return true;
+  })().finally(() => { pidiendo = null; });
+  return pidiendo;
+}
+document.addEventListener('click', e => {
+  if (!dormida || ofrecido || pickerBusy) return;
+  if (e.target.closest('a[target], [onclick*="pickRoot"], #btn-install')) return;   // abren otra app u otro aviso
+  ofrecido = true;
+  if (e.target.closest('#btn-root')) return;                                        // ya lo pide él
+  reconecta().then(si => { if (!si && dormida) status('Sin permiso sobre la carpeta. Pulsa 📁 Reconectar para volver a pedirlo.', true); });
+}, true);
+
 /* ─── EL BOTÓN ATRÁS DEL MÓVIL ─── */
 // La app es una sola página sin historial, así que atrás cerraba la aplicación.
 // No se guarda un historial completo: se recuerda la pantalla actual y atrás sube
@@ -574,6 +618,7 @@ async function pickRoot() {
   try {
     rootHandle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'bitacoras', startIn: 'documents' });
     await rememberRoot(rootHandle);
+    dormida = null; el('btn-root').onclick = pickRoot;
     el('btn-root').textContent = '📁 ' + rootHandle.name;
     el('btn-root').classList.add('connected');
     tripHandles = [];
@@ -672,7 +717,7 @@ function resumenViaje(data, folder) {
   return r;
 }
 
-const claveIndice = () => 'indice2:' + (rootHandle ? rootHandle.name : '');
+const claveIndice = () => 'indice2:' + ((rootHandle || dormida || {}).name || '');
 const ordenaViajes = lista => lista.sort((a, b) => {
   if (ORDEN[a.status] !== ORDEN[b.status]) return ORDEN[a.status] - ORDEN[b.status];
   const da = a.resumen.startDate, db = b.resumen.startDate;
@@ -1314,7 +1359,7 @@ async function olvidaRecibido() {
 
 async function revisaRecibido() {
   if (!recibido) return;
-  if (!rootHandle) { status('Conecta primero tu carpeta con el botón 📁 de arriba y vuelve a pulsar Revisar', true); return; }
+  if (!rootHandle && !await reconecta()) { status('Conecta primero tu carpeta con el botón 📁 de arriba y vuelve a pulsar Revisar', true); return; }
   if (escaneando) { status('Aún estoy leyendo tus viajes. Prueba en unos segundos', true); return; }
   if (dayDraft) { status('Termina o cancela antes el momento que estás escribiendo', true); return; }
   const suyo = t => t.data && t.data.trip && t.data.trip.id === recibido.id;
@@ -1381,8 +1426,8 @@ async function separaViaje() {
 let mundiViajes = [];        // copia congelada: el escaneo de fondo reordena tripHandles
 let mundiModo = 'viajes';    // 'viajes' = un punto por viaje · 'puntos' = todos
 
-function showWorldMap() {
-  if (!rootHandle) { showLibrary(); return; }
+async function showWorldMap() {
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   tripDir = null; D = null;
   marcaPantalla({ v: 'mundi' });
   applyTheme('crucero');
@@ -1516,7 +1561,8 @@ async function showLibrary() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) {
+  const carpeta = rootHandle || (tripHandles.length ? dormida : null);
+  if (!carpeta) {
     el('app').innerHTML = `<div class="library">
       <div class="lib-title">Bitácoras de viaje</div>
       <div class="lib-sub">Un cuaderno de aventuras por cada viaje</div>
@@ -1528,8 +1574,10 @@ async function showLibrary() {
       </div></div>`;
     return;
   }
-  el('btn-root').textContent = '📁 ' + rootHandle.name;
-  el('btn-root').classList.add('connected');
+  if (!dormida) {
+    el('btn-root').textContent = '📁 ' + carpeta.name;
+    el('btn-root').classList.add('connected');
+  }
 
   if (!tripHandles.length && escaneando) {
     el('app').innerHTML = `<div class="library">
@@ -1569,9 +1617,9 @@ async function showLibrary() {
   el('app').innerHTML = `<div class="library">
     <div class="lib-title">Bitácoras</div>
     ${tabs('viajes')}
-    <div class="lib-sub">${tripHandles.length} viaje${tripHandles.length > 1 ? 's' : ''} en ${esc(rootHandle.name)}${escaneando ? ' · buscando…' : ''} · <a href="#" onclick="refreshLibrary();return false" style="color:#a8cce0">actualizar</a></div>
+    <div class="lib-sub">${tripHandles.length} viaje${tripHandles.length > 1 ? 's' : ''} en ${esc(carpeta.name)}${dormida ? ' · última lectura: toca donde quieras y acepta el permiso para ponerla al día' : ''}${escaneando ? ' · buscando…' : ''} · <a href="#" onclick="refreshLibrary();return false" style="color:#a8cce0">actualizar</a></div>
     <div class="row" style="justify-content:center;margin-bottom:1.2rem">
-      <button class="tb-btn primary" onclick="newAlbumTrip()">🏖️ Nuevo viaje de vacaciones</button>
+      ${dormida ? '' : '<button class="tb-btn primary" onclick="newAlbumTrip()">🏖️ Nuevo viaje de vacaciones</button>'}
       ${tripHandles.some(t => (t.resumen.puntos || []).length) ? '<button class="tb-btn" onclick="showWorldMap()">🌍 Mapamundi</button>' : ''}
     </div>
     ${bannerConflictos(c => c.carpeta !== 'Momentos' && c.carpeta !== 'Cervezas')}
@@ -1615,6 +1663,12 @@ function observaPortadas() {
 // La tarjeta lleva la carpeta y no un índice: mientras se escanea, la lista
 // cambia de orden bajo los pies y un número apuntaría a otro viaje.
 async function abreViaje(folder, destino) {
+  if (!rootHandle) {   // al dar el permiso se relee todo, y se abre al acabar
+    viajePedido = folder;
+    status('Abriendo…');
+    if (!await reconecta()) viajePedido = null;
+    return;
+  }
   const i = tripHandles.findIndex(t => t.folder === folder);
   if (i < 0) { status('No encuentro ese viaje. Pulsa Actualizar.', true); return; }
   const t = tripHandles[i];
@@ -1660,7 +1714,7 @@ window.addEventListener('hashchange', () => {
 });
 
 async function refreshLibrary() {
-  if (!rootHandle) return;
+  if (!rootHandle) { await reconecta(); return; }
   viajesPrevios = tripHandles;
   tripHandles = [];
   showLibrary();
@@ -1707,7 +1761,7 @@ async function showMoments() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) { showLibrary(); return; }
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   marcaPantalla({ v: 'momentos' });
   try { await loadMoments(); }
   catch (e) { status('No se pudieron abrir los momentos: ' + e.message, true); return; }
@@ -1999,7 +2053,7 @@ async function showBeers() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) { showLibrary(); return; }
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   marcaPantalla({ v: 'cervezas' });
   try { await loadBeers(); }
   catch (e) { status('No se pudo abrir la carpeta Cervezas: ' + e.message, true); return; }
@@ -4933,8 +4987,10 @@ async function releePantalla() {
     if ((ahora !== antes || conflictos.length !== avisos) && pantallaActual.v === v) await (v === 'momentos' ? showMoments() : showBeers());
   }
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || Date.now() - ultimaVuelta < 20000) return;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  if (rootHandle && !dormida && await rootHandle.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt') !== 'granted') duerme(rootHandle);
+  if (dormida || Date.now() - ultimaVuelta < 20000) return;
   ultimaVuelta = Date.now();
   if (swReg) swReg.update().catch(() => {});
   if (rootHandle && !escaneando && pantallaActual.v === 'viajes') {
@@ -4975,25 +5031,8 @@ window.addEventListener('unhandledrejection', e => {
         escaneando = true;               // ...y se relee la carpeta por detrás
         setTimeout(() => scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); }), 0);
       } else {
-        el('btn-root').textContent = '📁 Reconectar ' + saved.name;
-        el('btn-root').removeAttribute('onclick');
-        el('btn-root').onclick = async () => {
-          if (pickerBusy) return;
-          pickerBusy = true;
-          let ok = false;
-          try { ok = await ensurePermission(saved); } catch (_) {} finally { pickerBusy = false; }
-          if (ok) {
-            rootHandle = saved;
-            el('btn-root').onclick = pickRoot;
-            await indiceGuardado();
-            showLibrary();
-            scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); });
-          } else {
-            status('Permiso no concedido. Pulsa otra vez para elegir la carpeta a mano.', true);
-            el('btn-root').textContent = '📁 Elegir carpeta';
-            el('btn-root').onclick = pickRoot;
-          }
-        };
+        duerme(saved);
+        await indiceGuardado();          // mientras tanto se ve la última lectura
       }
     } catch (_) {}
   }
