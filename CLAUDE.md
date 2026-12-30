@@ -124,6 +124,14 @@ Bloques principales, en orden dentro del `<script>`:
   se va al final de la lista y no pinta línea de fecha en ningún sitio: ni en el álbum, ni en el globo del mapa,
   ni en el recuerdo.
   `repinta()` decide entre `renderTrip()` y `renderAlbum()`; todo lo demás (fotos, caché, ZIP, PDF) es común.
+- **Cámara** — `abreCamara()`, `disparaCamara()`, `usaFotos()`, `cierraCamara()`. El selector de archivos de
+  Android deja hacer una foto, pero cierra la cámara en cada disparo; esta se abre dentro de la app, dispara
+  las que haga falta y deja elegir en una tira antes de guardar. Devuelve blobs, así que los cinco sitios que
+  añaden fotos comparten camino: cada uno declara su `guardaFotosX(archivos)` y `pideFotos()` (carrete) o
+  `pideFotosCamara()` (cámara) se lo entrega. El vídeo va por `srcObject`, no por una URL: así no hay petición
+  y la CSP no necesita `media-src` —comprobado con cámara falsa y la CSP puesta—. Va con `object-fit: contain`
+  porque recortar la vista engañaría: la foto se guarda con todo el encuadre. `cierraCamara()` para las pistas
+  del stream siempre, también cuando se sale con el botón atrás, o la cámara se queda encendida.
 - **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos: Drive en
   Android sirve los archivos de uno en uno y con más concurrencia caducan.
 - **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`.

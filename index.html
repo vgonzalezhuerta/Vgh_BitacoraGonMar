@@ -385,6 +385,29 @@ textarea:focus{outline:none;border-color:var(--accent)}
 .imp-chips button.on{background:var(--panel);color:var(--accent2);border-color:var(--panel)}
 
 /* ───── LIGHTBOX ───── */
+.cam{position:fixed;inset:0;z-index:120;background:#000;display:flex;flex-direction:column}
+.cam[hidden]{display:none}
+.cam video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.cam-sup{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;
+  padding:.7rem;gap:.6rem}
+.cam-redondo{background:#ffffff26;color:#fff;border:none;border-radius:50%;width:40px;height:40px;font-size:1.05rem}
+.cam-cuenta{color:#fff;font-size:.85rem;background:#00000073;border-radius:12px;padding:.15rem .7rem}
+.cam-tira{display:flex;gap:.4rem;overflow-x:auto;padding:.5rem .6rem;background:#000000a6;min-height:0}
+.cam-tira:empty{display:none}
+.cam-tira button{flex:0 0 auto;width:62px;height:62px;border-radius:8px;overflow:hidden;padding:0;
+  border:2px solid var(--accent2);background:#222;position:relative}
+.cam-tira img{width:100%;height:100%;object-fit:cover;display:block}
+.cam-tira button.fuera{border-color:#ffffff40;opacity:.45}
+.cam-tira button.fuera::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;color:#fff;font-size:1.3rem;text-shadow:0 1px 3px #000}
+.cam-inf{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.8rem 1rem 1.4rem;
+  background:#000;position:relative}
+.cam-pista{flex:0 1 auto;max-width:7.5rem;color:#ffffff9e;font-size:.7rem;line-height:1.2}
+.cam-pista[hidden]{display:none}
+.cam-disparo{width:68px;height:68px;border-radius:50%;background:#fff;border:5px solid #ffffff5c;
+  position:absolute;left:50%;transform:translateX(-50%)}
+.cam-disparo:active{transform:translateX(-50%) scale(.93)}
+.cam-inf .tb-btn{margin-left:auto}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;padding:1rem}
 .lightbox.open{display:flex}
 .lightbox img{max-width:100%;max-height:90vh;border-radius:8px}
@@ -431,6 +454,21 @@ textarea:focus{outline:none;border-color:var(--accent)}
   <button class="lightbox-nav next" id="lb-next" onclick="event.stopPropagation();galeriaMueve(1)" style="display:none">›</button>
   <div class="lightbox-count" id="lb-count" style="display:none"></div>
   <img id="lightbox-img" src="" alt="">
+</div>
+
+<div class="cam" id="cam" hidden>
+  <video id="cam-video" playsinline autoplay muted></video>
+  <div class="cam-sup">
+    <button class="cam-redondo" onclick="cierraCamara(null)" title="Cerrar">✕</button>
+    <span class="cam-cuenta" id="cam-cuenta"></span>
+    <button class="cam-redondo" onclick="giraCamara()" title="Cambiar de cámara">🔄</button>
+  </div>
+  <div class="cam-tira" id="cam-tira"></div>
+  <div class="cam-inf">
+    <span class="cam-pista" id="cam-pista">Toca una foto para descartarla</span>
+    <button class="cam-disparo" id="cam-disparo" onclick="disparaCamara()" aria-label="Hacer foto"></button>
+    <button class="tb-btn primary" id="cam-usar" onclick="usaFotos()" disabled>Usar 0</button>
+  </div>
 </div>
 
 <input type="file" accept="image/*" multiple class="hidden-input" id="photo-input">
@@ -548,6 +586,7 @@ function marcaPantalla(v) {
 }
 
 window.addEventListener('popstate', () => {
+  if (camaraAbierta()) { cierraCamara(null); history.pushState({ bit: true }, ''); return; }
   const caja = el('lightbox');
   if (caja && caja.classList.contains('open')) {   // con una foto ampliada, atrás la cierra
     closeLightbox();
@@ -1185,18 +1224,14 @@ function renderDraftPhotos() {
   grid.innerHTML = (momDraft.photos || []).map(f =>
     `<div class="photo-thumb">${momUrls[f] ? `<img src="${momUrls[f]}" alt="">` : '<div class="ph"></div>'}
       <button class="del-btn" onclick="removeDraftPhoto('${esc(f)}')">✕</button></div>`).join('')
-    + `<button class="add-photo" onclick="addMomentPhotos()"><span style="font-size:1.4rem">＋</span>Añadir</button>`;
+    + `<button class="add-photo" onclick="addMomentPhotos()"><span style="font-size:1.4rem">🖼</span>Galería</button><button class="add-photo" onclick="camaraMomento()"><span style="font-size:1.4rem">📷</span>Cámara</button>`;
 }
 
-function addMomentPhotos() {
-  const input = el('photo-input');
-  input.value = '';
-  input.onchange = async () => {
-    if (!input.files.length) return;
+async function guardaFotosMomento(archivos) {
     syncDraft();
     if (!await ensurePermission(momDir)) { status('Sin permiso de escritura', true); return; }
     status('Guardando fotos…');
-    for (const file of input.files) {
+    for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
         const name = `momento_${momDraft.id}_${momDraft.photos.length}_${Date.now()}.jpg`;
@@ -1210,8 +1245,120 @@ function addMomentPhotos() {
     }
     renderDraftPhotos();
     status('✓ Fotos añadidas');
-  };
+}
+function addMomentPhotos() { pideFotos(guardaFotosMomento); }
+function camaraMomento() { pideFotosCamara(guardaFotosMomento); }
+
+/* ─── LA CÁMARA ──────────────────────────────────────────
+   El selector de archivos de Android deja hacer una foto, pero cierra la cámara
+   en cada disparo. Aquí se abre dentro de la app, se tiran todas las que haga
+   falta y al final se eligen. Las fotos se guardan igual que las del carrete:
+   cada sitio pone su `guarda` y esto solo le entrega los blobs.
+   ═══════════════════════════════════════════════════════ */
+let camStream = null, camTiradas = [], camResolver = null, camFrontal = false;
+
+function pideFotos(guarda) {
+  const input = el('photo-input');
+  input.value = '';
+  input.onchange = () => { if (input.files.length) guarda([...input.files]); };
   input.click();
+}
+
+async function pideFotosCamara(guarda) {
+  const fotos = await abreCamara();
+  if (fotos && fotos.length) await guarda(fotos);
+}
+
+function camaraAbierta() { return !el('cam').hidden; }
+
+function abreCamara() {
+  return new Promise(resolve => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      status('Este navegador no deja abrir la cámara aquí. Usa Galería.', true);
+      resolve([]); return;
+    }
+    camTiradas = [];
+    camResolver = resolve;
+    el('cam').hidden = false;
+    pintaTira();
+    history.pushState({ bit: true }, '');   // el atrás del móvil cierra la cámara
+    arrancaCamara();
+  });
+}
+
+async function arrancaCamara() {
+  paraCamara();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: camFrontal ? 'user' : 'environment', width: { ideal: 1920 }, height: { ideal: 1920 } },
+      audio: false
+    });
+    const v = el('cam-video');
+    v.srcObject = camStream;
+    await v.play().catch(() => {});
+  } catch (e) {
+    const causa = e.name === 'NotAllowedError' ? 'no has dado permiso de cámara'
+      : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'no encuentro ninguna cámara'
+      : e.name === 'NotReadableError' ? 'la está usando otra aplicación'
+      : (e.message || e.name);
+    status('No se pudo abrir la cámara: ' + causa + '. Puedes usar Galería.', true);
+    cierraCamara([]);
+  }
+}
+
+function paraCamara() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  const v = el('cam-video');
+  if (v) v.srcObject = null;
+}
+
+function giraCamara() { camFrontal = !camFrontal; arrancaCamara(); }
+
+async function disparaCamara() {
+  const v = el('cam-video');
+  if (!v || !v.videoWidth) { status('La cámara todavía no está lista', true); return; }
+  const cv = document.createElement('canvas');
+  cv.width = v.videoWidth; cv.height = v.videoHeight;
+  cv.getContext('2d').drawImage(v, 0, 0);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+  if (!blob) { status('No se pudo capturar la foto', true); return; }
+  camTiradas.push({ blob, url: URL.createObjectURL(blob), usar: true });
+  pintaTira();
+}
+
+function alternaFoto(i) {
+  const f = camTiradas[i];
+  if (!f) return;
+  f.usar = !f.usar;
+  pintaTira();
+}
+
+function pintaTira() {
+  const tira = el('cam-tira');
+  if (!tira) return;
+  tira.innerHTML = camTiradas.map((f, i) =>
+    `<button class="${f.usar ? '' : 'fuera'}" onclick="alternaFoto(${i})"
+      aria-label="Foto ${i + 1}${f.usar ? '' : ', descartada'}"><img src="${f.url}" alt=""></button>`).join('');
+  const elegidas = camTiradas.filter(f => f.usar).length;
+  el('cam-usar').textContent = 'Usar ' + elegidas;
+  el('cam-usar').disabled = !elegidas;
+  el('cam-cuenta').textContent = camTiradas.length
+    ? `${camTiradas.length} foto${camTiradas.length === 1 ? '' : 's'}` : '';
+  el('cam-pista').hidden = !camTiradas.length;
+}
+
+function usaFotos() {
+  cierraCamara(camTiradas.filter(f => f.usar).map(f => f.blob));
+}
+
+function cierraCamara(resultado) {
+  paraCamara();
+  el('cam').hidden = true;
+  camTiradas.forEach(f => URL.revokeObjectURL(f.url));
+  camTiradas = [];
+  const dar = camResolver;
+  camResolver = null;
+  if (dar) dar(resultado || []);
 }
 
 function removeDraftPhoto(file) {
@@ -1652,7 +1799,7 @@ async function renderBeerDraftPhotos() {
   grid.innerHTML = fotos.map(f =>
     `<div class="photo-thumb" id="bf-${esc(f)}">${beerUrls[f] ? `<img src="${beerUrls[f]}" alt="">` : '<div class="ph"></div>'}
       <button class="del-btn" onclick="removeBeerDraftPhoto('${esc(f)}')">✕</button></div>`).join('')
-    + `<button class="add-photo" onclick="addBeerPhotos()"><span style="font-size:1.4rem">＋</span>Añadir</button>`;
+    + `<button class="add-photo" onclick="addBeerPhotos()"><span style="font-size:1.4rem">🖼</span>Galería</button><button class="add-photo" onclick="camaraCerveza()"><span style="font-size:1.4rem">📷</span>Cámara</button>`;
   for (const f of fotos) {
     if (beerUrls[f]) continue;
     const src = await miniaturaCerveza(f);
@@ -1663,15 +1810,11 @@ async function renderBeerDraftPhotos() {
   }
 }
 
-function addBeerPhotos() {
-  const input = el('photo-input');
-  input.value = '';
-  input.onchange = async () => {
-    if (!input.files.length) return;
+async function guardaFotosCerveza(archivos) {
     syncBeerDraft();
     if (!await ensurePermission(beerDir)) { status('Sin permiso de escritura', true); return; }
     status('Guardando fotos…');
-    for (const file of input.files) {
+    for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
         const name = `cerveza_${beerDraft.id}_${beerDraft.photos.length}_${Date.now()}.jpg`;
@@ -1685,9 +1828,9 @@ function addBeerPhotos() {
     }
     renderBeerDraftPhotos();
     status('✓ Fotos añadidas');
-  };
-  input.click();
 }
+function addBeerPhotos() { pideFotos(guardaFotosCerveza); }
+function camaraCerveza() { pideFotosCamara(guardaFotosCerveza); }
 
 function removeBeerDraftPhoto(file) {
   syncBeerDraft();
@@ -2847,14 +2990,10 @@ async function writeFile(name, blob, dir) {
   await wr.write(blob); await wr.close();
 }
 
-function addPhotos(i) {
-  const input = el('photo-input');
-  input.value = '';
-  input.onchange = async () => {
-    if (!input.files.length) return;
+async function guardaFotosDia(i, archivos) {
     if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
     status('Guardando fotos…');
-    for (const file of input.files) {
+    for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
         const n = Object.keys(D.photoFiles).filter(k => k.startsWith(`day-${i}-`)).length;
@@ -2869,9 +3008,9 @@ function addPhotos(i) {
       } catch (e) { status('Una foto no se pudo guardar: ' + e.message, true); }
     }
     await save(); renderPhotos(i); status('✓ Fotos guardadas');
-  };
-  input.click();
 }
+function addPhotos(i) { pideFotos(a => guardaFotosDia(i, a)); }
+function camaraDia(i) { pideFotosCamara(a => guardaFotosDia(i, a)); }
 
 function renderPhotos(i) {
   const grid = el('pg-' + i);
@@ -2881,7 +3020,7 @@ function renderPhotos(i) {
   grid.innerHTML = keys.filter(k => urls[k]).map(k =>
     `<div class="photo-thumb"><img src="${urls[k]}" alt="" loading="lazy" onclick="openLightbox('${k}')">
       <button class="del-btn" onclick="deletePhoto('${k}',${i})" title="Quitar foto">✕</button></div>`).join('')
-    + `<button class="add-photo" onclick="addPhotos(${i})"><span style="font-size:1.4rem">＋</span>Añadir</button>`;
+    + `<button class="add-photo" onclick="addPhotos(${i})"><span style="font-size:1.4rem">🖼</span>Galería</button><button class="add-photo" onclick="camaraDia(${i})"><span style="font-size:1.4rem">📷</span>Cámara</button>`;
 }
 
 async function deletePhoto(key, i) {
@@ -3133,15 +3272,12 @@ function goToDay(i) {
   if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-function addDayMomentPhotos() {
-  const input = el('photo-input');
-  input.value = '';
-  input.onchange = async () => {
-    if (!input.files.length || !dayDraft) return;
+async function guardaFotosMomentoDia(archivos) {
+    if (!dayDraft) return;
     syncDayDraft();
     if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
     status('Guardando fotos…');
-    for (const file of input.files) {
+    for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
         const name = `momento_dia${dayDraft.day + 1}_${dayDraft.id}_${dayDraft.photos.length}.jpg`;
@@ -3155,9 +3291,9 @@ function addDayMomentPhotos() {
     }
     renderDayDraftPhotos();
     status('✓ Fotos añadidas');
-  };
-  input.click();
 }
+function addDayMomentPhotos() { pideFotos(guardaFotosMomentoDia); }
+function camaraMomentoDia() { pideFotosCamara(guardaFotosMomentoDia); }
 
 function renderDayDraftPhotos() {
   const grid = el('dm-fotos');
@@ -3165,7 +3301,7 @@ function renderDayDraftPhotos() {
   grid.innerHTML = dayDraft.photos.map(f =>
     `<div class="photo-thumb">${urls[momKey(f)] ? `<img src="${urls[momKey(f)]}" alt="">` : '<div class="ph"></div>'}
       <button class="del-btn" onclick="removeDayDraftPhoto('${esc(f)}')">✕</button></div>`).join('')
-    + `<button class="add-photo" onclick="addDayMomentPhotos()"><span style="font-size:1.4rem">＋</span>Añadir</button>`;
+    + `<button class="add-photo" onclick="addDayMomentPhotos()"><span style="font-size:1.4rem">🖼</span>Galería</button><button class="add-photo" onclick="camaraMomentoDia()"><span style="font-size:1.4rem">📷</span>Cámara</button>`;
 }
 
 async function removeDayDraftPhoto(file) {
@@ -3469,15 +3605,12 @@ function renderAlbumConMapa() {
   initAlbumMap();
 }
 
-function addEntryPhotos() {
-  const input = el('photo-input');
-  input.value = '';
-  input.onchange = async () => {
-    if (!input.files.length || !albumDraft) return;
+async function guardaFotosTarjeta(archivos) {
+    if (!albumDraft) return;
     syncEntryDraft();
     if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
     status('Guardando fotos…');
-    for (const file of input.files) {
+    for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
         const name = `tarjeta_${albumDraft.id}_${albumDraft.photos.length}.jpg`;
@@ -3491,9 +3624,9 @@ function addEntryPhotos() {
     }
     renderEntryDraftPhotos();
     status('✓ Fotos añadidas');
-  };
-  input.click();
 }
+function addEntryPhotos() { pideFotos(guardaFotosTarjeta); }
+function camaraTarjeta() { pideFotosCamara(guardaFotosTarjeta); }
 
 function renderEntryDraftPhotos() {
   const grid = el('alb-fotos');
@@ -3501,7 +3634,7 @@ function renderEntryDraftPhotos() {
   grid.innerHTML = albumDraft.photos.map(f =>
     `<div class="photo-thumb">${urls[momKey(f)] ? `<img src="${urls[momKey(f)]}" alt="">` : '<div class="ph"></div>'}
       <button class="del-btn" onclick="removeEntryDraftPhoto('${esc(f)}')">✕</button></div>`).join('')
-    + `<button class="add-photo" onclick="addEntryPhotos()"><span style="font-size:1.4rem">＋</span>Añadir</button>`;
+    + `<button class="add-photo" onclick="addEntryPhotos()"><span style="font-size:1.4rem">🖼</span>Galería</button><button class="add-photo" onclick="camaraTarjeta()"><span style="font-size:1.4rem">📷</span>Cámara</button>`;
 }
 
 async function removeEntryDraftPhoto(file) {

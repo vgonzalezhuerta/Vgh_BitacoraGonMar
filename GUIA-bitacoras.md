@@ -191,6 +191,21 @@ déjalo dentro de la carpeta `Keep` antes de importar y se aplica solo, o pulsa 
 Cervezas y elígelo cuando quieras, también sobre cervezas que ya estén dentro. Lo que no cuadre con ninguna
 ficha se avisa al terminar.
 
+## Hacer fotos desde la app
+
+Donde se añaden fotos hay dos botones: **🖼 Galería**, que abre el carrete de siempre, y **📷 Cámara**.
+
+La cámara se abre dentro de la app y se queda abierta: dispara todas las que quieras seguidas, sin que se
+cierre entre foto y foto. Según las haces van apareciendo abajo en una tira; **toca una para descartarla** —se
+queda atenuada con una ✕, y volver a tocarla la recupera—. Cuando acabes, **Usar N** guarda solo las que
+queden marcadas. El botón 🔄 de arriba cambia entre la cámara trasera y la delantera, y la ✕ cierra sin
+guardar nada, igual que el botón atrás del móvil.
+
+Lo que ves en pantalla es exactamente lo que se guarda: la vista no recorta.
+
+La primera vez el navegador pedirá permiso de cámara. Si lo deniegas o el móvil no tiene cámara disponible, te
+lo dice y siempre queda la Galería.
+
 ## La trastienda
 
 Planificar un viaje genera un montón de papeleo que no pinta nada en un cuaderno de recuerdos: lo que costó
