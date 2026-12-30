@@ -392,6 +392,17 @@ textarea:focus{outline:none;border-color:var(--accent)}
   padding:.7rem;gap:.6rem}
 .cam-redondo{background:#ffffff26;color:#fff;border:none;border-radius:50%;width:40px;height:40px;font-size:1.05rem}
 .cam-cuenta{color:#fff;font-size:.85rem;background:#00000073;border-radius:12px;padding:.15rem .7rem}
+.cam-aviso{position:absolute;inset:3.6rem 1rem auto;background:#101418f2;border:1px solid #ffffff2b;
+  border-radius:12px;padding:1rem 1.1rem;color:#e8eef3;font-size:.9rem;line-height:1.5;overflow-y:auto;
+  max-height:calc(100% - 9rem)}
+.cam-aviso[hidden]{display:none}
+.cam.con-aviso .cam-disparo,.cam.con-aviso #cam-usar,.cam.con-aviso .cam-pista{display:none}
+.cam-aviso h3{font-family:var(--display);font-size:1.15rem;color:var(--accent2);margin:0 0 .5rem}
+.cam-aviso p{margin:.5rem 0}
+.cam-aviso ol{margin:.5rem 0;padding-left:1.1rem}
+.cam-aviso li{margin:.35rem 0}
+.cam-aviso .row{margin-top:.9rem}
+.cam-aviso code{background:#ffffff1a;border-radius:4px;padding:.05rem .3rem;font-size:.85em}
 .cam-tira{display:flex;gap:.4rem;overflow-x:auto;padding:.5rem .6rem;background:#000000a6;min-height:0}
 .cam-tira:empty{display:none}
 .cam-tira button{flex:0 0 auto;width:62px;height:62px;border-radius:8px;overflow:hidden;padding:0;
@@ -463,6 +474,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
     <span class="cam-cuenta" id="cam-cuenta"></span>
     <button class="cam-redondo" onclick="giraCamara()" title="Cambiar de cámara">🔄</button>
   </div>
+  <div class="cam-aviso" id="cam-aviso" hidden></div>
   <div class="cam-tira" id="cam-tira"></div>
   <div class="cam-inf">
     <span class="cam-pista" id="cam-pista">Toca una foto para descartarla</span>
@@ -1985,7 +1997,7 @@ function camaraMomento() { pideFotosCamara(guardaFotosMomento); }
    falta y al final se eligen. Las fotos se guardan igual que las del carrete:
    cada sitio pone su `guarda` y esto solo le entrega los blobs.
    ═══════════════════════════════════════════════════════ */
-let camStream = null, camTiradas = [], camResolver = null, camFrontal = false;
+let camStream = null, camTiradas = [], camResolver = null, camFrontal = false, camGuarda = null;
 
 function pideFotos(guarda) {
   const input = el('photo-input');
@@ -1995,6 +2007,7 @@ function pideFotos(guarda) {
 }
 
 async function pideFotosCamara(guarda) {
+  camGuarda = guarda;
   const fotos = await abreCamara();
   if (fotos && fotos.length) await guarda(fotos);
 }
@@ -2018,6 +2031,8 @@ function abreCamara() {
 
 async function arrancaCamara() {
   paraCamara();
+  el('cam-aviso').hidden = true;
+  el('cam').classList.remove('con-aviso');
   try {
     camStream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: camFrontal ? 'user' : 'environment', width: { ideal: 1920 }, height: { ideal: 1920 } },
@@ -2027,13 +2042,69 @@ async function arrancaCamara() {
     v.srcObject = camStream;
     await v.play().catch(() => {});
   } catch (e) {
-    const causa = e.name === 'NotAllowedError' ? 'no has dado permiso de cámara'
-      : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'no encuentro ninguna cámara'
-      : e.name === 'NotReadableError' ? 'la está usando otra aplicación'
-      : (e.message || e.name);
-    status('No se pudo abrir la cámara: ' + causa + '. Puedes usar Galería.', true);
-    cierraCamara([]);
+    avisaCamara(e);
   }
+}
+
+// Chrome recuerda un «Bloquear» de siempre y a partir de ahí falla sin preguntar
+// nada. Decir solo «no has dado permiso» deja al usuario sin saber qué hacer,
+// así que se mira el estado del permiso y se explica dónde se cambia.
+async function avisaCamara(e) {
+  let permiso = '';
+  try { permiso = (await navigator.permissions.query({ name: 'camera' })).state; } catch (_) {}
+  const instalada = matchMedia('(display-mode: standalone)').matches;
+  const caja = el('cam-aviso');
+  let h;
+
+  if (e.name === 'NotAllowedError' || permiso === 'denied') {
+    // Que Chrome tenga el permiso de cámara en Android no basta: cada sitio lleva
+    // el suyo aparte, y una app instalada es otra aplicación distinta de Chrome.
+    h = `<h3>La cámara está bloqueada</h3>
+      <p>El navegador la ha rechazado sin preguntar${permiso === 'denied' ? ': el permiso está denegado' : ''}.
+        En Android hay <b>dos permisos distintos</b> y hacen falta los dos.</p>
+      <p><b>1. El de la aplicación</b>, en los ajustes de Android.
+        ${instalada
+          ? 'Como la tienes instalada, el que cuenta es el de <b>Bitácoras</b>, no el de Chrome: son aplicaciones distintas.'
+          : 'Aquí cuenta el de <b>Chrome</b>.'}
+        Mantén pulsado su icono → <code>Información de la aplicación</code> → <code>Permisos</code> →
+        <code>Cámara</code>.</p>
+      <p><b>2. El de este sitio dentro del navegador</b>, que es el que suele faltar aunque el primero esté dado:</p>
+      ${instalada
+        ? `<ol><li>Abre el menú ⋮ de la app.</li>
+             <li><code>Configuración del sitio</code> o <code>Permisos</code>.</li>
+             <li><code>Cámara</code> → <code>Permitir</code>.</li></ol>
+           <p>Si no encuentras ese menú, abre la app <b>desde Chrome</b> en vez de desde el icono y hazlo ahí.
+             Si en Chrome sí funciona, el bloqueo está en la copia instalada: desinstálala y vuelve a instalarla.</p>`
+        : `<ol><li>Toca el candado o la ⓘ a la izquierda de la dirección.</li>
+             <li><code>Permisos</code> o <code>Configuración del sitio</code>.</li>
+             <li><code>Cámara</code> → <code>Permitir</code>.</li></ol>`}
+      <p>Luego vuelve aquí y dale otra vez a 📷.</p>`;
+  } else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') {
+    h = `<h3>No encuentro ninguna cámara</h3>
+      <p>El navegador dice que este aparato no tiene una cámara que pueda usar.</p>`;
+  } else if (e.name === 'NotReadableError' || e.name === 'AbortError') {
+    h = `<h3>La cámara está ocupada</h3>
+      <p>La está usando otra aplicación. Ciérrala y vuelve a intentarlo.</p>`;
+  } else {
+    h = `<h3>No se pudo abrir la cámara</h3>
+      <p>${esc(e.message || '')}</p>`;
+  }
+
+  caja.innerHTML = h + `<p class="muted" style="color:#ffffff7a;font-size:.76rem">
+      ${esc(e.name || '?')} · permiso: ${esc(permiso || 'no se sabe')} · ${instalada ? 'app instalada' : 'en el navegador'}</p>
+    <div class="row">
+      <button class="tb-btn primary" onclick="deCamaraAGaleria()">🖼 Usar la galería</button>
+      <button class="tb-btn" onclick="cierraCamara(null)">Cerrar</button>
+    </div>`;
+  caja.hidden = false;
+  el('cam').classList.add('con-aviso');
+}
+
+// Salir de la cámara y abrir el carrete sin que se pierda a dónde iban las fotos
+function deCamaraAGaleria() {
+  const guarda = camGuarda;
+  cierraCamara(null);
+  if (guarda) pideFotos(guarda);
 }
 
 function paraCamara() {
@@ -2084,6 +2155,8 @@ function usaFotos() {
 function cierraCamara(resultado) {
   paraCamara();
   el('cam').hidden = true;
+  el('cam-aviso').hidden = true;
+  el('cam').classList.remove('con-aviso');
   camTiradas.forEach(f => URL.revokeObjectURL(f.url));
   camTiradas = [];
   const dar = camResolver;

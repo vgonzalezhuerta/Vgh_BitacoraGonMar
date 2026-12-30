@@ -214,8 +214,13 @@ guardar nada, igual que el botón atrás del móvil.
 
 Lo que ves en pantalla es exactamente lo que se guarda: la vista no recorta.
 
-La primera vez el navegador pedirá permiso de cámara. Si lo deniegas o el móvil no tiene cámara disponible, te
-lo dice y siempre queda la Galería.
+La primera vez el navegador pedirá permiso de cámara.
+
+**Si dice que está bloqueada sin haberte preguntado**, es que el permiso está denegado de antes. En Android hay
+dos permisos distintos y hacen falta los dos: el de la aplicación, en los ajustes del móvil, y el de este sitio
+dentro del navegador, que es el que suele faltar aunque el primero esté dado. Y ojo: si tienes Bitácoras
+instalada en la pantalla de inicio, esa es una aplicación distinta de Chrome, con sus propios permisos. El
+aviso que sale en pantalla te da los pasos exactos para tu caso y siempre te deja seguir con la Galería.
 
 ## La trastienda
 

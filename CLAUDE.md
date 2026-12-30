@@ -141,6 +141,12 @@ Bloques principales, en orden dentro del `<script>`:
   y la CSP no necesita `media-src` —comprobado con cámara falsa y la CSP puesta—. Va con `object-fit: contain`
   porque recortar la vista engañaría: la foto se guarda con todo el encuadre. `cierraCamara()` para las pistas
   del stream siempre, también cuando se sale con el botón atrás, o la cámara se queda encendida.
+  `avisaCamara()` pinta el fallo **dentro de la capa**, no en la barra de estado: un `NotAllowedError` llega sin
+  que el móvil haya preguntado nada y hace falta sitio para explicar por qué. En Android son dos permisos
+  distintos —el de la aplicación en los ajustes y el del sitio dentro del navegador—, y una app instalada es
+  otra aplicación que la de Chrome, así que el aviso mira `display-mode: standalone` y
+  `permissions.query({name:'camera'})` y da los pasos que tocan, más el estado en crudo para diagnosticar.
+  Siempre deja la salida de usar la galería con el mismo destino.
 - **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos:
   Android sirve los archivos de uno en uno y con más concurrencia caducan.
 - **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`. Los JSON propios **nunca se escriben a pelo**: pasan por
