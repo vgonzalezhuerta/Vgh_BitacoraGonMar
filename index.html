@@ -474,6 +474,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
 <input type="file" accept="image/*" multiple class="hidden-input" id="photo-input">
 <input type="file" accept="image/*" capture="environment" class="hidden-input" id="statue-input">
 <input type="file" accept=".json,application/json" class="hidden-input" id="json-input">
+<input type="file" class="hidden-input" id="plan-input">
 
 <script>
 /* ══════════════════════════════════════════════════════════════
@@ -514,7 +515,6 @@ let urls = {};              // clave -> objectURL de la miniatura
 let portadaUrls = {};       // carpeta -> objectURL de la portada de su tarjeta
 let fullUrls = {};          // clave -> objectURL a tamaño completo (bajo demanda)
 let pending = [];           // imágenes que no se pudieron leer
-let saveTimer = null;
 
 const el = id => document.getElementById(id);
 const esc = s => (s == null ? '' : String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])));
@@ -570,6 +570,50 @@ async function ensurePermission(handle, mode = 'readwrite') {
   } catch (_) { return false; }
 }
 
+/* ─── PERMISO DE LA CARPETA ───
+   El navegador lo retira al cerrar la app (y en Android a veces en segundo plano) y solo deja pedirlo tras un gesto,
+   nunca al cargar. Se pide con el primer toque, sea donde sea, y lo tocado hace además lo suyo. Si se rechaza no se
+   insiste: queda el botón de arriba. */
+let dormida = null;      // la carpeta recordada, mientras le falta el permiso
+let ofrecido = false;    // ya se pidió con el primer toque
+let pidiendo = null;     // el primer toque y lo tocado comparten el mismo aviso
+
+function duerme(carpeta) {
+  dormida = carpeta; ofrecido = false;
+  el('btn-root').textContent = '📁 Reconectar ' + carpeta.name;
+  el('btn-root').removeAttribute('onclick');
+  el('btn-root').onclick = async () => {
+    if (pickerBusy || await reconecta() || !dormida) return;
+    status('Permiso no concedido. Pulsa otra vez para elegir la carpeta a mano.', true);
+    el('btn-root').textContent = '📁 Elegir carpeta';
+    el('btn-root').onclick = pickRoot;
+  };
+}
+function reconecta() {
+  if (!dormida) return Promise.resolve(!!rootHandle);
+  if (!pidiendo) pidiendo = (async () => {
+    const carpeta = dormida, enViajes = pantallaActual.v === 'viajes', relee = !rootHandle || enViajes;
+    if (!await ensurePermission(carpeta) || dormida !== carpeta) return false;
+    dormida = null; rootHandle = carpeta;
+    el('btn-root').onclick = pickRoot;
+    el('btn-root').textContent = '📁 ' + carpeta.name;
+    el('btn-root').classList.add('connected');
+    if (relee && !escaneando) scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); })
+      .catch(e => status('No se pudieron releer los viajes: ' + e.message, true));
+    if (pantallaActual.v === 'viajes') showLibrary();
+    else releePantalla().catch(e => status('No se pudo releer la carpeta: ' + e.message, true));
+    return true;
+  })().finally(() => { pidiendo = null; });
+  return pidiendo;
+}
+document.addEventListener('click', e => {
+  if (!dormida || ofrecido || pickerBusy) return;
+  if (e.target.closest('a[target], [onclick*="pickRoot"], #btn-install')) return;   // abren otra app u otro aviso
+  ofrecido = true;
+  if (e.target.closest('#btn-root')) return;                                        // ya lo pide él
+  reconecta().then(si => { if (!si && dormida) status('Sin permiso sobre la carpeta. Pulsa 📁 Reconectar para volver a pedirlo.', true); });
+}, true);
+
 /* ─── EL BOTÓN ATRÁS DEL MÓVIL ─── */
 // La app es una sola página sin historial, así que atrás cerraba la aplicación.
 // No se guarda un historial completo: se recuerda la pantalla actual y atrás sube
@@ -587,6 +631,7 @@ function marcaPantalla(v) {
 
 window.addEventListener('popstate', () => {
   if (camaraAbierta()) { cierraCamara(null); history.pushState({ bit: true }, ''); return; }
+  if (location.hash.startsWith('#viaje=')) return;   // no es «atrás»: lo atiende hashchange
   const caja = el('lightbox');
   if (caja && caja.classList.contains('open')) {   // con una foto ampliada, atrás la cierra
     closeLightbox();
@@ -612,9 +657,11 @@ async function pickRoot() {
   try {
     rootHandle = await window.showDirectoryPicker({ mode: 'readwrite', id: 'bitacoras', startIn: 'documents' });
     await rememberRoot(rootHandle);
+    dormida = null; el('btn-root').onclick = pickRoot;
     el('btn-root').textContent = '📁 ' + rootHandle.name;
     el('btn-root').classList.add('connected');
     tripHandles = [];
+    M = B = null; conflictos = [];   // eran de la carpeta anterior
     showLibrary();
     await scanTrips(showLibrary);
   } catch (e) {
@@ -709,7 +756,7 @@ function resumenViaje(data, folder) {
   return r;
 }
 
-const claveIndice = () => 'indice2:' + (rootHandle ? rootHandle.name : '');
+const claveIndice = () => 'indice2:' + ((rootHandle || dormida || {}).name || '');
 const ordenaViajes = lista => lista.sort((a, b) => {
   if (ORDEN[a.status] !== ORDEN[b.status]) return ORDEN[a.status] - ORDEN[b.status];
   const da = a.resumen.startDate, db = b.resumen.startDate;
@@ -732,29 +779,684 @@ async function indiceGuardado() {
 }
 
 let escaneando = false;
+let viajesPrevios = [];   // los que había antes de «Actualizar», por si alguno está sin guardar
 
 async function scanTrips(alPintar) {
   escaneando = true;
-  const carpetas = [];
+  const carpetas = [], previos = tripHandles.concat(viajesPrevios);
+  viajesPrevios = [];
   try {
     for await (const entry of rootHandle.values()) {
-      if (entry.kind === 'directory' && entry.name !== 'Momentos' && entry.name !== 'Cervezas') carpetas.push(entry);
+      if (entry.kind === 'directory' && entry.name[0] !== '.' && entry.name !== 'Momentos' && entry.name !== 'Cervezas') carpetas.push(entry);
     }
     const hallados = [];
     await enLotes(carpetas, 2, async entry => {
       try {
-        const fh = await entry.getFileHandle('bitacora.json');
-        const data = JSON.parse(await (await fh.getFile()).text());
+        const previo = previos.find(t => t.folder === entry.name && t.data && sinGuardar(t.data));
+        const data = previo ? previo.data : await leeViaje(entry);
         const resumen = resumenViaje(data, entry.name);
         hallados.push({ handle: entry, data, folder: entry.name, resumen, status: tripStatus(data) });
         tripHandles = ordenaViajes(hallados.slice());
         if (alPintar) alPintar();
-      } catch (_) { /* subcarpeta sin bitácora: se ignora */ }
+      } catch (e) { if (!noExiste(e)) status(`${entry.name}: ${e.message}`, true); /* sin viaje dentro: se ignora */ }
     });
     tripHandles = ordenaViajes(hallados);
     idbSet('h', claveIndice(), tripHandles.map(t => ({ ...t.resumen, status: t.status }))).catch(() => {});
   } finally { escaneando = false; }
   if (alPintar) alPintar();
+  abrePedido().catch(e => status('No se pudo abrir el viaje: ' + e.message, true));
+  // Aparte y al final: recorrer las carpetas con todas sus fotos no debe retrasar la lista
+  const antes = conflictos.length;
+  await enLotes(tripHandles.slice(), 2, t => buscaConflictos(t.handle, t.folder).catch(() => {}));
+  if (alPintar && (antes || conflictos.length) && pantallaActual.v === 'viajes') alPintar();
+}
+
+/* ─── DOS DISPOSITIVOS A LA VEZ ───────────────────────────
+   La carpeta la sincroniza otro programa (Syncthing), así que un archivo puede cambiar mientras está abierto aquí.
+   De cada JSON se recuerda el texto leído (`texto`) y cómo quedaron los datos en memoria (`propio`). Al guardar se
+   relee: si cambió fuera, se juntan lo leído, lo de aquí y lo de fuera en vez de pisarlo. */
+const BASE = new WeakMap();      // datos -> { texto, propio, plan }
+const esperas = new WeakMap();   // datos -> guardado con retardo pendiente
+const aTexto = x => JSON.stringify(x, null, 2);
+const paraDisco = d => d.doble ? sacaDiario(d) : d;
+const apunta = (d, texto) => BASE.set(d, { texto, propio: aTexto(paraDisco(d)), plan: d.doble ? d.doble.nombre + JSON.stringify(d.doble.plan) : '' });
+// ¿Hay algo en memoria que no esté en el disco?
+const sinGuardar = d => esperas.has(d) || !BASE.has(d) || aTexto(paraDisco(d)) !== BASE.get(d).propio;
+
+// Lecturas y escrituras de los JSON, de una en una: dos guardados cruzados se pisarían
+let fila = Promise.resolve();
+function enFila(fn) { const p = fila.then(fn); fila = p.catch(() => {}); return p; }
+
+async function leeTexto(dir, nombre) {   // null si no existe
+  try { return await (await (await dir.getFileHandle(nombre)).getFile()).text(); }
+  catch (e) { if (noExiste(e)) return null; throw e; }
+}
+
+// Los avisos esperan un poco: quien ha pedido guardar pone después su propio «✓» y los taparía
+const avisa = (msg, mal) => setTimeout(() => status(msg, mal), 400);
+
+const esObjeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const igual = (a, b) => a === b || JSON.stringify(ordenado(a)) === JSON.stringify(ordenado(b));
+const ordenado = x => Array.isArray(x) ? x.map(ordenado)
+  : esObjeto(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, ordenado(x[k])])) : x;
+const ES_TEXTO_LIBRE = /^(text|notes|note)$/;
+const OTRA_VERSION = '\n\n— Escrito en otro dispositivo —\n';
+
+/* Junta dos versiones de lo mismo. `base` es la última común, o undefined si no se sabe.
+   Un cambio en un solo lado vale siempre. Si algo se borró en uno y se cambió en el otro, se queda. Si los dos
+   cambiaron el mismo dato, vale `mio` y se apunta en `choques`; los textos se conservan los dos, uno tras otro. */
+function junta(base, mio, otro, choques, clave = '', padre = '') {
+  if (igual(mio, otro) || igual(otro, base)) return mio;
+  if (igual(mio, base)) return otro;
+  if (mio === undefined) return otro;
+  if (otro === undefined) return mio;
+  if (esObjeto(mio) && esObjeto(otro)) return juntaObjetos(esObjeto(base) ? base : {}, mio, otro, choques, clave);
+  if (Array.isArray(mio) && Array.isArray(otro)) {
+    const b = Array.isArray(base) ? base : [], todo = [...b, ...mio, ...otro];
+    if (todo.every(x => esObjeto(x) && typeof x.id === 'string')) return juntaPorId(b, mio, otro, choques);
+    if (todo.every(x => typeof x === 'string'))
+      return [...mio.filter(x => otro.includes(x) || !b.includes(x)), ...otro.filter(x => !mio.includes(x) && !b.includes(x))];
+    // por posición: las marcas de día visitado, y listas sin id que la app no reordena
+    if (todo.every(x => x === null || typeof x === 'boolean') || (todo.every(esObjeto) && mio.length === otro.length && (!base || b.length === mio.length)))
+      return Array.from({ length: Math.max(mio.length, otro.length) }, (_, i) => { const x = junta(b[i], mio[i], otro[i], choques, clave); return x === undefined ? null : x; });
+  }
+  if (typeof mio === 'string' && typeof otro === 'string' && (ES_TEXTO_LIBRE.test(clave) || padre === 'journals')) {
+    if (mio.includes(otro)) return mio;
+    if (otro.includes(mio)) return otro;
+    return mio + OTRA_VERSION + otro;
+  }
+  if (clave !== 'plan' && clave !== 'schemaVersion') choques.push(clave);   // qué plan se usó y el formato no son datos del viaje
+  return mio;
+}
+
+function juntaObjetos(base, mio, otro, choques, clave) {
+  const r = {}, aparte = [];
+  for (const k of new Set([...Object.keys(mio), ...Object.keys(otro)])) {
+    // La misma casilla con dos fotos distintas: caben las dos, la de fuera pasa al primer número libre
+    if (clave === 'photoFiles' && mio[k] && otro[k] && mio[k] !== otro[k] && mio[k] !== base[k] && otro[k] !== base[k]) {
+      r[k] = mio[k]; aparte.push([k, otro[k]]); continue;
+    }
+    const v = junta(base[k], mio[k], otro[k], choques, k, clave);
+    if (v !== undefined) r[k] = v;
+  }
+  for (const [k, foto] of aparte) if (!Object.values(r).includes(foto)) {
+    const pre = k.replace(/\d+$/, ''); let n = 0;
+    while (pre + n in r) n++;
+    r[pre + n] = foto;
+  }
+  return r;
+}
+
+function juntaPorId(base, mio, otro, choques) {
+  const de = l => new Map(l.map(x => [x.id, x])), b = de(base), m = de(mio), o = de(otro);
+  return [...new Set([...m.keys(), ...o.keys()])].map(id => junta(b.get(id), m.get(id), o.get(id), choques)).filter(x => x !== undefined);
+}
+
+// Cambia el contenido sin cambiar el objeto: D, M y B se usan desde muchos sitios
+function ponContenido(d, nuevo) {
+  if (d.doble) {
+    const v = juntaViaje(d.doble.plan, nuevo, d.doble.nombre, d.doble.fallo);
+    Object.assign(d.doble, { diario: v.doble.diario, sueltas: v.doble.sueltas });
+    nuevo = v;
+  } else nuevo = normaliza(copia(nuevo));
+  Object.keys(d).forEach(k => delete d[k]);
+  Object.assign(d, nuevo);
+}
+
+const selloHora = () => { const p = n => String(n).padStart(2, '0'), d = new Date(); return `${hoyISO()} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+
+// Siempre dentro de enFila(). Devuelve true si había cambios de fuera que se han juntado.
+async function guardaJunto(d, dir, nombre) {
+  const b = BASE.get(d) || { texto: null }, hay = await leeTexto(dir, nombre);
+  let otro = null;
+  if (hay !== null && hay !== b.texto && hay !== aTexto(paraDisco(d))) {
+    try { otro = JSON.parse(hay); } catch (_) { }
+    if (!esObjeto(otro)) throw new Error(`${nombre} ha cambiado fuera y no se puede leer; no lo piso. Puede que se esté sincronizando: vuelve a guardar en un momento`);
+    if (d.doble && otro.viaje !== d.doble.plan.trip.id) throw new Error(`${nombre} es ahora de otro viaje; no lo piso`);
+    const base = b.texto === null ? undefined : JSON.parse(b.texto), prueba = [];
+    junta(base, copia(paraDisco(d)), otro, prueba);
+    if (prueba.length) {
+      const n = nombre.replace(/\.json$/, ` (conflicto ${selloHora()}).json`);
+      await writeFile(n, new Blob([hay], { type: 'application/json' }), dir);
+      avisa(`Has cambiado lo mismo en dos dispositivos. Vale lo de aquí; la otra versión está en «${n}».`, true);
+    } else avisa('✓ Guardado, junto con los cambios de otro dispositivo');
+    // Se vuelve a juntar con lo que haya ahora en pantalla: pudo cambiar mientras se escribía la copia
+    ponContenido(d, junta(base, copia(paraDisco(d)), otro, []));
+  }
+  const texto = aTexto(paraDisco(d));
+  await writeFile(nombre, new Blob([texto], { type: 'application/json' }), dir);
+  BASE.set(d, { ...BASE.get(d), texto, propio: texto });
+  return !!otro;
+}
+
+const guardaViaje = (d, dir) => enFila(async () => {
+  const antes = { f: { ...d.photoFiles }, s: { ...d.statueFiles }, j: { ...d.journals } };
+  const fuera = await guardaJunto(d, dir, d.doble ? 'diario.json' : 'bitacora.json');
+  if (fuera && d === D) {
+    // Ninguna miniatura puede quedarse en una casilla que ahora es de otra foto: el botón de borrar se equivocaría
+    Object.keys(antes.f).forEach(k => { if (d.photoFiles[k] !== antes.f[k]) { delete urls[k]; delete fullUrls[k]; } });
+    Object.keys(antes.s).forEach(k => { if (d.statueFiles[k] !== antes.s[k]) { delete urls['s-' + k]; delete fullUrls['s-' + k]; } });
+    setTimeout(() => { if (d === D) repintaPorFuera(antes.j); });
+  }
+});
+
+// ¿Se está escribiendo algo que un repintado borraría? `resenas` son las que se pintaron: tras juntar, las de D ya son otras
+function escribiendo(resenas = D && D.journals) {
+  return !!(dayDraft || albumDraft || planNuevo || importando || picking)
+    || (D && !esAlbum(D) && (D.days || []).some((_, i) => { const t = el('jt-' + i); return t && t.value !== (resenas[i] || ''); }));
+}
+
+function repintaPorFuera(resenas) {
+  if (pantallaActual.v === 'trastienda') { showLogistics(); return; }
+  if (pantallaActual.v !== 'viaje') return;
+  if (escribiendo(resenas)) { if (dayDraft) syncDayDraft(); if (!esAlbum(D)) refreshImages(); return; }   // el resto se verá al volver a abrir
+  const y = window.scrollY;
+  repinta();
+  window.scrollTo(0, y);
+  loadMedia().catch(e => status('Las imágenes no se han podido cargar: ' + (e.message || e), true));
+}
+
+// Relee un viaje por si cambió fuera. Lo que aquí esté sin guardar no se toca: ya se juntará al guardar.
+const releeViaje = t => enFila(async () => {
+  const d = t.data;
+  if (!d || sinGuardar(d)) return false;
+  const nuevo = await leeViaje(t.handle), a = BASE.get(d), b = BASE.get(nuevo);
+  if (t.data !== d || sinGuardar(d) || (a.texto === b.texto && a.plan === b.plan)) return false;
+  t.data = nuevo;
+  t.resumen = resumenViaje(nuevo, t.folder);
+  t.status = tripStatus(nuevo);
+  if (D === d) D = nuevo;
+  return true;
+});
+
+// momentos.json y cervezas.json: devuelve lo que ya hay en memoria si no ha cambiado en el disco
+const leeLista = (actual, dir, nombre, vacio, claves) => enFila(async () => {
+  if (actual && sinGuardar(actual)) return actual;
+  const texto = await leeTexto(dir, nombre);
+  if (actual && BASE.get(actual).texto === texto) return actual;
+  let d = vacio;
+  // Solo «no existe» significa lista nueva: abrir vacía una que no se lee acabaría borrándola al guardar
+  if (texto !== null) try { d = JSON.parse(texto); } catch (_) { throw new Error(nombre + ' no se puede leer; puede que se esté sincronizando'); }
+  claves.forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+  apunta(d, texto);
+  return d;
+});
+
+async function guardaLista(d, dir, nombre) {
+  if (!await ensurePermission(dir)) { status('Sin permiso de escritura', true); return false; }
+  try { await enFila(() => guardaJunto(d, dir, nombre)); return true; }
+  catch (e) { avisa('No se pudo guardar: ' + e.message, true); return false; }
+}
+
+/* ─── COPIAS EN CONFLICTO DE SYNCTHING ───
+   Si dos dispositivos cambian un archivo sin haberse visto, Syncthing deja una versión como
+   «diario.sync-conflict-20261228-074300-ABCDEFG.json». Se avisa y se junta solo si se pulsa. */
+const ES_CONFLICTO = /^(.+?)\.sync-conflict-.+\.json$/;
+const CON_CONFLICTO = /^(bitacora|diario|momentos|cervezas|plan-\d+)$/;
+let conflictos = [];   // [{ dir, carpeta, principal, copia }]
+
+async function buscaConflictos(dir, carpeta) {
+  const hay = [];
+  for await (const e of dir.values()) {
+    const m = e.kind === 'file' && ES_CONFLICTO.exec(e.name);
+    if (m && CON_CONFLICTO.test(m[1])) hay.push({ dir, carpeta, principal: m[1] + '.json', copia: e.name });
+  }
+  conflictos = conflictos.filter(c => c.carpeta !== carpeta).concat(hay);
+}
+
+function bannerConflictos(filtro) {
+  return conflictos.map((c, i) => !filtro(c) ? '' : `<div class="panel"><div class="panel-label">⚠️ Dos versiones de ${esc(c.carpeta)}</div>
+    <p style="font-size:.88rem">${esc(c.principal)} se cambió en dos dispositivos a la vez y Syncthing ha guardado una de las versiones aparte.
+      ${/^plan-/.test(c.principal) ? 'Un plan no se puede juntar solo: se usa el que lleva el nombre normal.' : 'Al juntarlas se queda lo de las dos; algo borrado en una puede volver a aparecer.'}
+      La copia se guarda en <code>.papelera</code>.</p>
+    <div class="row">${/^plan-/.test(c.principal) ? '' : `<button class="tb-btn primary" onclick="resuelveConflicto(${i},true)">Juntar las dos</button>`}
+      <button class="tb-btn" onclick="resuelveConflicto(${i},false)">Quedarme con la actual</button></div></div>`).join('');
+}
+
+async function resuelveConflicto(i, juntar) {
+  const c = conflictos[i];
+  if (!c) return;
+  try {
+    if (!await ensurePermission(rootHandle)) { status('Sin permiso de escritura en la carpeta', true); return; }
+    let distintos = 0;
+    await enFila(async () => {
+      const suyo = await leeTexto(c.dir, c.copia), actual = await leeTexto(c.dir, c.principal);
+      if (suyo === null) return;   // ya lo resolvió otro dispositivo
+      if (juntar) {
+        if (actual === null) throw new Error(`no está ${c.principal}. No toco nada`);
+        const a = JSON.parse(actual), b = JSON.parse(suyo), choques = [];
+        if (!esObjeto(a) || !esObjeto(b)) throw new Error('una de las dos no tiene el formato esperado');
+        if (a.viaje !== b.viaje || (a.trip || {}).id !== (b.trip || {}).id) throw new Error('son de viajes distintos');
+        const r = junta(undefined, a, b, choques);
+        distintos = choques.length;
+        await writeFile(c.principal, new Blob([aTexto(r)], { type: 'application/json' }), c.dir);
+      }
+      const pap = await rootHandle.getDirectoryHandle('.papelera', { create: true }), n = `${c.carpeta} ${c.copia}`;
+      await writeFile(n, new Blob([suyo], { type: 'application/json' }), pap);
+      if (await leeTexto(pap, n) !== suyo) throw new Error('la copia en .papelera no ha quedado bien');
+      await c.dir.removeEntry(c.copia);
+    });
+    conflictos = conflictos.filter(x => x !== c);
+    const t = tripHandles.find(x => x.folder === c.carpeta);
+    if (t) { await releeViaje(t); showLibrary(); }
+    else if (c.principal === 'momentos.json') await showMoments();
+    else await showBeers();
+    status(!juntar ? '✓ Copia apartada' : distintos
+      ? `✓ Juntadas. En ${distintos} dato(s) distintos vale el de la actual; la otra versión está en .papelera` : '✓ Juntadas las dos versiones');
+  } catch (e) { status('No se pudo resolver el conflicto: ' + e.message, true); }
+}
+
+/* ─── PLAN Y DIARIO ───────────────────────────────────────
+   Un viaje colaborativo son dos archivos en la misma carpeta:
+     plan-NNN.json  lo escribe quien prepara el viaje (Claude). La app nunca lo toca y usa el de número más alto.
+     diario.json    lo escribe la app: reseñas, fotos, capturas, momentos, estado y datos privados.
+   Los une trip.id (en el diario, `viaje`) y los id de cada día, objetivo y trámite, no su posición:
+   el plan puede reordenarse sin que una foto cambie de día.
+   En memoria D sigue siendo un único objeto por posición; solo se traduce al leer y al guardar.
+   Si hay bitacora.json manda él: es el formato de siempre, en un solo archivo.
+   ═══════════════════════════════════════════════════════ */
+const ES_PLAN = /^plan-(\d+)\.json$/i;
+const noExiste = e => e && e.name === 'NotFoundError';
+const CLAVES_ESTADO = ['visited', 'journals', 'caught', 'photoFiles', 'statueFiles', 'moments'];
+const copia = x => JSON.parse(JSON.stringify(x));
+const aBlob = x => new Blob([JSON.stringify(x, null, 2)], { type: 'application/json' });
+
+async function leeJSON(dir, nombre) {
+  return JSON.parse(await (await (await dir.getFileHandle(nombre)).getFile()).text());
+}
+
+async function planesDe(dir) {
+  const r = [];
+  for await (const e of dir.values()) {
+    const m = e.kind === 'file' && ES_PLAN.exec(e.name);
+    if (m) r.push({ nombre: e.name, n: +m[1] });
+  }
+  return r.sort((a, b) => b.n - a.n);
+}
+
+// Pone id a lo que no lo traiga y deshace repetidos
+function ponIds(plan) {
+  const unico = (usados, id) => { let x = id, k = 2; while (usados.has(x)) x = id + '~' + k++; usados.add(x); return x; };
+  const limpia = s => String(s).replace(/\//g, '-');
+  const dias = new Set(), tareas = new Set();
+  (plan.days || []).forEach((d, i) => {
+    d.id = unico(dias, limpia(d.id || 'dia-' + (d.n || i + 1)));
+    const objetivos = new Set();
+    (d.hunt?.items || []).forEach((it, j) => { it.id = unico(objetivos, limpia(it.id || 'objetivo-' + (j + 1))); });
+  });
+  ((plan.logistics || {}).todo || []).forEach((t, i) => { t.id = unico(tareas, limpia(t.id || slug(t.title || '') || 'tramite-' + (i + 1))); });
+  return plan;
+}
+
+// Lee un viaje, venga en uno o en dos archivos. Lanza NotFoundError si la carpeta no es un viaje.
+async function leeViaje(dir) {
+  const entero = await leeTexto(dir, 'bitacora.json');
+  if (entero !== null) { const d = normaliza(JSON.parse(entero)); apunta(d, entero); return d; }
+  const planes = await planesDe(dir);
+  if (!planes.length) throw new DOMException('sin viaje', 'NotFoundError');
+  let plan = null, nombre = '', fallo = null;
+  for (const p of planes) {          // un plan a medio sincronizar no debe dejar sin viaje: vale el anterior
+    try {
+      const x = await leeJSON(dir, p.nombre);
+      if (!x.trip || !x.trip.id || !Array.isArray(x.days) || !x.days.length) throw new Error('incompleto');
+      plan = x; nombre = p.nombre; break;
+    } catch (e) { fallo = fallo || p.nombre; }
+  }
+  if (!plan) throw new Error('ningún plan se puede leer');
+  // Solo «no existe» significa diario nuevo. Cualquier otro fallo corta: abrirlo vacío acabaría borrándolo al guardar.
+  let diario = null, texto = null;
+  try { texto = await leeTexto(dir, 'diario.json'); if (texto !== null) diario = JSON.parse(texto); }
+  catch (_) { throw new Error('no se puede leer diario.json'); }
+  if (diario && diario.viaje !== plan.trip.id) throw new Error(`diario.json es del viaje «${diario.viaje}» y ${nombre} es de «${plan.trip.id}»`);
+  const d = juntaViaje(plan, diario || {}, nombre, fallo);
+  apunta(d, texto);
+  return d;
+}
+
+// Los campos de estado, siempre presentes
+function normaliza(d) {
+  if (!esObjeto(d)) throw new Error('bitacora.json no tiene el formato esperado');
+  if ('beers' in d || 'people' in d) return d;
+  if (!d.visited) d.visited = [];
+  CLAVES_ESTADO.slice(1).forEach(k => { if (!d[k]) d[k] = {}; });
+  if (esAlbum(d) && !Array.isArray(d.entries)) d.entries = [];
+  return d;
+}
+
+function juntaViaje(plan, diario, nombre, fallo) {
+  ponIds(plan);
+  const D2 = copia(plan);
+  D2.visited = [];
+  CLAVES_ESTADO.slice(1).forEach(k => { D2[k] = {}; });
+  const sueltas = { visited: [] };
+  CLAVES_ESTADO.slice(1).forEach(k => { sueltas[k] = {}; });
+
+  const dia = {}, objetivo = {};
+  plan.days.forEach((d, i) => { dia[d.id] = i; (d.hunt?.items || []).forEach((it, j) => { objetivo[d.id + '/' + it.id] = i + '-' + j; }); });
+  (diario.visited || []).forEach(id => { if (id in dia) D2.visited[dia[id]] = true; else sueltas.visited.push(id); });
+  ['journals', 'moments'].forEach(k => Object.entries(diario[k] || {}).forEach(([id, v]) => {
+    if (id in dia) D2[k][dia[id]] = v; else sueltas[k][id] = v;
+  }));
+  ['caught', 'statueFiles'].forEach(k => Object.entries(diario[k] || {}).forEach(([id, v]) => {
+    if (id in objetivo) D2[k][objetivo[id]] = v; else sueltas[k][id] = v;
+  }));
+  Object.entries(diario.photoFiles || {}).forEach(([id, v]) => {
+    const c = id.lastIndexOf('/'), d = id.slice(0, c);
+    if (d in dia) D2.photoFiles[`day-${dia[d]}-${id.slice(c + 1)}`] = v; else sueltas.photoFiles[id] = v;
+  });
+
+  if (diario.estado === 'auto') delete D2.trip.status;
+  else if (diario.estado) D2.trip.status = diario.estado;
+  if (Array.isArray(diario.crew)) D2.trip.crew = diario.crew;
+
+  // Trastienda: la del plan más la privada del diario, que no sale nunca de él
+  const suyas = D2.logistics || {}, mias = diario.logistics;
+  (suyas.todo || []).forEach(t => { if (t.id in (diario.tareas || {})) t.done = diario.tareas[t.id]; });
+  if (mias) {
+    const L = D2.logistics = { ...mias, ...suyas };
+    LOG_PARTES.forEach(k => { L[k] = [...(suyas[k] || []), ...(mias[k] || [])]; });
+    L.notes = [suyas.notes, mias.notes].filter(Boolean).join('\n\n');
+  }
+  // no enumerable: ni se guarda ni entra en la copia
+  Object.defineProperty(D2, 'doble', { value: { plan, diario, nombre, fallo, sueltas } });
+  return D2;
+}
+
+// Lo contrario de juntaViaje: de posiciones a id, y solo lo que es del diario
+function sacaDiario(data) {
+  const { plan, diario, nombre, sueltas } = data.doble;
+  const r = { schemaVersion: 1, viaje: plan.trip.id, plan: nombre };
+  const idDia = i => plan.days[i].id;
+  const idObj = k => { const [i, j] = k.split('-'); return idDia(i) + '/' + plan.days[i].hunt.items[j].id; };
+  r.visited = [...sueltas.visited, ...plan.days.filter((_, i) => data.visited[i]).map(d => d.id)];
+  ['journals', 'moments'].forEach(k => { r[k] = { ...sueltas[k] }; Object.entries(data[k]).forEach(([i, v]) => { r[k][idDia(i)] = v; }); });
+  ['caught', 'statueFiles'].forEach(k => { r[k] = { ...sueltas[k] }; Object.entries(data[k]).forEach(([i, v]) => { r[k][idObj(i)] = v; }); });
+  r.photoFiles = { ...sueltas.photoFiles };
+  Object.entries(data.photoFiles).forEach(([k, v]) => { const [, i, n] = k.split('-'); r.photoFiles[idDia(i) + '/' + n] = v; });
+
+  const st = (data.trip || {}).status;
+  if (st !== plan.trip.status) r.estado = st || 'auto';
+  if (Array.isArray(diario.crew)) r.crew = diario.crew;
+  r.tareas = { ...(diario.tareas || {}) };
+  const deCada = (plan.logistics || {}).todo || [];
+  deCada.forEach((t, i) => {
+    const hecho = !!data.logistics.todo[i].done;
+    if (hecho !== !!t.done) r.tareas[t.id] = hecho; else delete r.tareas[t.id];
+  });
+  if (diario.logistics) r.logistics = diario.logistics;   // sus trámites son los mismos objetos: ya llevan la marca
+  return r;
+}
+
+function avisoPlan() {
+  const x = D.doble;
+  if (!x) return '';
+  const s = x.sueltas;
+  const textos = [...Object.values(s.journals), ...Object.values(s.moments).flat().map(m => [m.place, m.text].filter(Boolean).join(': '))].filter(Boolean);
+  const fotos = Object.keys(s.photoFiles).length + Object.keys(s.statueFiles).length + Object.values(s.moments).flat().reduce((n, m) => n + (m.photos || []).length, 0);
+  let h = `<div class="map-hint">🤝 Plan: ${esc(x.nombre)} · Tu diario se guarda aparte, en diario.json</div>`;
+  if (x.fallo) h += `<div class="panel"><b>⚠️ ${esc(x.fallo)} no se puede leer.</b> Estás viendo ${esc(x.nombre)}. Puede que aún se esté sincronizando.</div>`;
+  if (textos.length || fotos) h += `<div class="panel"><div class="panel-label">🗂️ De días que ya no están en el plan</div>
+    ${textos.map(t => `<p>${esc(t)}</p>`).join('')}${fotos ? `<p>${fotos} foto(s) guardadas en la carpeta del viaje.</p>` : ''}
+    <p style="font-size:.8rem">No se ha borrado nada. Si el día vuelve al plan, vuelve con él.</p></div>`;
+  return h;
+}
+
+/* ─── TRABAJAR EL PLAN CON CLAUDE ─────────────────────────
+   Dos botones y ninguna conexión: el plan sale por el menú de compartir y vuelve como archivo o como texto.
+   Sale `doble.plan`, que es el archivo leído del disco, y nunca D: en D ya está mezclado el diario. */
+const nombrePlan = n => `plan-${String(n).padStart(3, '0')}.json`;
+let planNuevo = null;     // plan importado, a la espera de que se acepte
+let importando = null;    // { texto } mientras el cuadro está abierto: al acabar de cargar las fotos el viaje se repinta entero
+
+const panelClaude = () => !D.doble ? '' : `<div class="panel" id="panel-claude">
+  <div class="panel-label">🤝 Cambiar el plan con Claude</div>
+  <p>Comparte el plan con la app de Claude, dile qué quieres cambiar y trae aquí su respuesta.
+  Solo sale el plan: ni reseñas, ni fotos, ni la trastienda privada.</p>
+  <button class="tb-btn primary" onclick="compartePlan()">📤 Compartir plan</button>
+  <button class="tb-btn" onclick="copiaPlan()">📋 Copiar</button>
+  <button class="tb-btn primary" onclick="pideImportar()">📥 Importar plan</button>
+  <div id="importa-plan">${cuadroImportar()}</div></div>`;
+
+function textoParaClaude(siguiente) {
+  const p = D.doble.plan;
+  return `Este es el plan de un viaje de mi app Bitácoras. Ayúdame a cambiarlo.
+
+Si aún no te he dicho qué quiero cambiar, pregúntamelo. Cuando lo tengas, devuélveme el plan ENTERO en un archivo ${siguiente}
+(si no puedes crear archivos, en un bloque de código), en JSON válido y sin comentarios. Reglas:
+- No cambies trip.id: es "${p.trip.id}".
+- Conserva el id de cada día, objetivo y trámite aunque lo muevas o lo reescribas. A lo nuevo ponle un id nuevo, sin barras.
+- No añadas visited, journals, caught, photoFiles, statueFiles ni moments.
+- No inventes datos, reservas, precios ni coordenadas.
+
+PLAN ACTUAL (${D.doble.nombre}):
+
+${JSON.stringify(p, null, 2)}
+`;
+}
+
+async function siguientePlan() { return nombrePlan(((await planesDe(tripDir))[0]?.n || 0) + 1); }
+
+async function compartePlan() {
+  // Se cuenta desde el plan abierto y no desde la carpeta: leerla gastaría el toque que Chrome exige para compartir
+  const texto = textoParaClaude(nombrePlan(+ES_PLAN.exec(D.doble.nombre)[1] + 1));
+  // Chrome no deja compartir .json, pero sí .txt
+  const f = new File([texto], D.doble.nombre.replace(/\.json$/i, '') + '-para-claude.txt', { type: 'text/plain' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  await copiaPlan();
+}
+
+async function copiaPlan() {
+  try {
+    await navigator.clipboard.writeText(textoParaClaude(nombrePlan(+ES_PLAN.exec(D.doble.nombre)[1] + 1)));
+    status('✓ Plan copiado: pégalo en Claude');
+  } catch (e) { status('No se pudo copiar el plan: ' + e.message, true); }
+}
+
+function cuadroImportar() {
+  if (planNuevo) return `<p style="margin-top:.8rem"><b>Esto cambia:</b></p>
+    ${cambiosPlan(D.doble.plan, planNuevo).map(x => `<p>${esc(x)}</p>`).join('')}
+    <p style="font-size:.8rem">Tus reseñas y fotos no se tocan. El plan de ahora se conserva.</p>
+    <button class="tb-btn primary" onclick="aceptaPlan()">✓ Aceptar</button>
+    <button class="tb-btn" onclick="cancelaPlan()">Descartar</button>`;
+  if (importando) return `<p style="margin-top:.8rem">Elige el archivo que te ha dado Claude, o pega aquí su respuesta:</p>
+    <button class="tb-btn" onclick="eligePlan()">📄 Elegir archivo</button>
+    <textarea id="plan-texto" rows="4" placeholder="Pega aquí el plan…" oninput="importando.texto=this.value">${esc(importando.texto)}</textarea>
+    <button class="tb-btn" onclick="revisaPlan(importando.texto)">Revisar lo pegado</button>
+    <button class="tb-btn" onclick="cancelaPlan()">Cancelar</button>`;
+  return '';
+}
+
+const pintaImportar = () => { const c = el('importa-plan'); if (c) c.innerHTML = cuadroImportar(); };
+function pideImportar() { planNuevo = null; importando = { texto: '' }; pintaImportar(); }
+function cancelaPlan() { planNuevo = importando = null; pintaImportar(); }
+
+function eligePlan() {
+  const input = el('plan-input');
+  input.value = '';
+  input.onchange = async () => {
+    if (!input.files[0]) return;
+    try { revisaPlan(await input.files[0].text()); }
+    catch (e) { status('No se pudo leer el archivo: ' + e.message, true); }
+  };
+  input.click();
+}
+
+// Claude puede rodear el JSON de texto o de un bloque de código: vale lo que haya entre la primera llave y la última
+function jsonDe(texto) {
+  const a = texto.indexOf('{'), b = texto.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('ahí no hay ningún plan');
+  try { return JSON.parse(texto.slice(a, b + 1)); }
+  catch (_) { throw new Error('el plan está cortado o mal escrito. Pídele a Claude que te lo dé entero en un archivo'); }
+}
+
+function extraePlan(texto) {
+  const p = jsonDe(texto);
+  const objeto = x => x && typeof x === 'object' && !Array.isArray(x);
+  if (!objeto(p.trip) || !Array.isArray(p.days) || !p.days.length || !p.days.every(objeto)) throw new Error('le faltan los datos del viaje o los días');
+  if (p.trip.id !== D.doble.plan.trip.id) throw new Error(`es de otro viaje («${p.trip.id || 'sin id'}»)`);
+  CLAVES_ESTADO.forEach(k => delete p[k]);
+  return ponIds(p);
+}
+
+function cambiosPlan(antes, ahora) {
+  const r = [], nom = d => d.place || d.id, por = l => new Map((l || []).map(x => [x.id, x]));
+  const A = por(antes.days), B = por(ahora.days);
+  ahora.days.forEach(d => { if (!A.has(d.id)) r.push('➕ Día nuevo: ' + nom(d)); });
+  antes.days.forEach(d => { if (!B.has(d.id)) r.push('➖ Se quita el día: ' + nom(d)); });
+  const quedan = l => l.filter(d => A.has(d.id) && B.has(d.id)).map(d => d.id).join('/');
+  if (quedan(antes.days) !== quedan(ahora.days)) r.push('🔀 Cambia el orden de los días');
+  const partes = { route: 'plan del día', history: 'historia', hunt: 'caza', map: 'mapa' };
+  ahora.days.forEach(d => {
+    const v = A.get(d.id);
+    if (!v || JSON.stringify(v) === JSON.stringify(d)) return;
+    const que = Object.keys(partes).filter(k => JSON.stringify(v[k]) !== JSON.stringify(d[k])).map(k => partes[k]);
+    if ([...new Set([...Object.keys(v), ...Object.keys(d)])].some(k => !partes[k] && JSON.stringify(v[k]) !== JSON.stringify(d[k]))) que.unshift('datos');
+    if (que.length) r.push(`✏️ ${nom(d)}: ${que.join(', ')}`);
+  });
+  if (JSON.stringify(antes.logistics) !== JSON.stringify(ahora.logistics)) r.push('🧰 Trastienda del plan');
+  const resto = p => { const { days, logistics, ...x } = p; return JSON.stringify(x); };
+  if (resto(antes) !== resto(ahora)) r.push('⚙️ Datos generales del viaje');
+  return r;
+}
+
+function revisaPlan(texto) {
+  try {
+    planNuevo = null;
+    const p = extraePlan(texto), r = cambiosPlan(D.doble.plan, p);
+    if (!r.length) { status('Ese plan es igual que el que ya tienes', true); return; }
+    planNuevo = p; importando = null;
+    pintaImportar();
+  } catch (e) { status('No sirve ese plan: ' + e.message, true); }
+}
+
+async function aceptaPlan() {
+  if (!planNuevo) return;
+  if (dayDraft) { status('Termina o cancela antes el momento que estás escribiendo', true); return; }
+  try {
+    if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
+    // Al repintar se perdería lo escrito y no guardado: se guarda con el plan de ahora
+    D.days.forEach((_, i) => { const t = el('jt-' + i); if (t && t.value !== (D.journals[i] || '')) D.journals[i] = t.value; });
+    await guardaViaje(D, tripDir);
+
+    const p = planNuevo, nombre = await siguientePlan();
+    await writeFile(nombre, aBlob(p));
+    if (JSON.stringify(await leeJSON(tripDir, nombre)) !== JSON.stringify(p)) throw new Error(nombre + ' no se ha guardado bien');
+    const i = tripHandles.findIndex(t => t.folder === tripDir.name), t = tripHandles[i];
+    t.data = await leeViaje(tripDir);
+    t.resumen = resumenViaje(t.data, t.folder);
+    t.status = tripStatus(t.data);
+    idbSet('h', claveIndice(), tripHandles.map(x => ({ ...x.resumen, status: x.status }))).catch(() => {});
+    await openTrip(i);
+    status('✓ Guardado como ' + nombre);
+  } catch (e) { status('No se pudo guardar el plan: ' + e.message, true); }
+}
+
+/* ─── PLAN RECIBIDO POR EL MENÚ DE COMPARTIR ───
+   El service worker lo deja en su caché y aquí se ofrece. Se conserva hasta que se revisa o se descarta, porque
+   al abrir la app puede faltar todavía el permiso de la carpeta. */
+let recibido = null;      // { texto, id, titulo }
+const cajaRecibido = () => caches.open('bitacoras-elegida');
+
+async function miraRecibido() {
+  if (!('caches' in window)) return;
+  const r = await (await cajaRecibido()).match('recibido');
+  if (!r) return;
+  const texto = await r.text();
+  try {
+    const t = jsonDe(texto).trip || {};
+    recibido = { texto, id: t.id, titulo: t.title || t.id || 'sin título' };
+  } catch (e) {
+    // En la barra y no en status(): los avisos del escaneo, que va a la vez, lo taparían
+    await olvidaRecibido();
+    barraRecibido(`<span>⚠️ Lo compartido no sirve: ${esc(e.message)}</span>
+      <button class="tb-btn" onclick="olvidaRecibido()">Cerrar</button>`);
+    return;
+  }
+  barraRecibido(`<span>📥 Ha llegado un plan: <b>${esc(recibido.titulo)}</b></span>
+    <button class="tb-btn primary" onclick="revisaRecibido()">Revisar</button>
+    <button class="tb-btn" onclick="olvidaRecibido()">Descartar</button>`);
+}
+
+function barraRecibido(html) {
+  const bar = document.createElement('div');
+  bar.className = 'recu-bar';
+  bar.id = 'recibido-bar';
+  bar.innerHTML = html;
+  document.body.appendChild(bar);
+}
+
+async function olvidaRecibido() {
+  recibido = null;
+  const b = el('recibido-bar');
+  if (b) b.remove();
+  await (await cajaRecibido()).delete('recibido');
+}
+
+async function revisaRecibido() {
+  if (!recibido) return;
+  if (!rootHandle && !await reconecta()) { status('Conecta primero tu carpeta con el botón 📁 de arriba y vuelve a pulsar Revisar', true); return; }
+  if (escaneando) { status('Aún estoy leyendo tus viajes. Prueba en unos segundos', true); return; }
+  if (dayDraft) { status('Termina o cancela antes el momento que estás escribiendo', true); return; }
+  const suyo = t => t.data && t.data.trip && t.data.trip.id === recibido.id;
+  const i = tripHandles.findIndex(t => suyo(t) && t.data.doble);
+  if (i < 0) {
+    status(tripHandles.some(suyo) ? 'Ese viaje está en un solo archivo. Ábrelo y pulsa «Separar plan y diario» al final'
+      : `No hay ningún viaje «${recibido.titulo}» en tu carpeta. Crea su carpeta y guarda dentro el plan como plan-001.json`, true);
+    return;
+  }
+  const texto = recibido.texto;
+  await openTrip(i);
+  revisaPlan(texto);
+  if (planNuevo && el('panel-claude')) el('panel-claude').scrollIntoView();
+  await olvidaRecibido();
+}
+
+const botonSeparar = () => D.doble ? '' : `<div class="panel"><div class="panel-label">🤝 Preparar este viaje con Claude</div>
+  <p>Separa el viaje en dos archivos de esta misma carpeta: el plan, que escribe Claude, y tu diario, que solo escribe la app.
+  Los nombres, la trastienda, las reseñas y las fotos pasan al diario.</p>
+  <button class="tb-btn primary" onclick="separaViaje()">Separar plan y diario</button></div>`;
+
+async function separaViaje() {
+  if (!D || D.doble || esAlbum(D)) return;
+  if (!confirm('¿Separar este viaje en plan y diario? El bitacora.json de ahora se conserva como bitacora-original.json.')) return;
+  try {
+    if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
+    await guardaViaje(D, tripDir);   // si cambió fuera, que se separe ya junto
+    let hay = true;
+    try { await tripDir.getFileHandle('diario.json'); } catch (e) { if (noExiste(e)) hay = false; else throw e; }
+    if (hay) { status('Ya hay un diario.json en la carpeta: no lo toco', true); return; }
+
+    const plan = copia(D);
+    CLAVES_ESTADO.forEach(k => delete plan[k]);
+    if (!plan.trip.id) plan.trip.id = slug(plan.trip.title || tripDir.name) || 'viaje';
+    const diario = {};
+    if (plan.trip.crew) { diario.crew = plan.trip.crew; delete plan.trip.crew; }
+    if (plan.logistics) { diario.logistics = plan.logistics; delete plan.logistics; }
+    if (plan.trip.status) { diario.estado = plan.trip.status; delete plan.trip.status; }
+    const n = ((await planesDe(tripDir))[0]?.n || 0) + 1;
+    const nombre = `plan-${String(n).padStart(3, '0')}.json`;
+    const nuevo = juntaViaje(plan, diario, nombre);
+    CLAVES_ESTADO.forEach(k => { nuevo[k] = copia(D[k]); });
+
+    // El original se borra lo último, y solo si los tres archivos nuevos se leen bien
+    const escribe = async (f, x) => {
+      await writeFile(f, aBlob(x));
+      if (JSON.stringify(await leeJSON(tripDir, f)) !== JSON.stringify(x)) throw new Error(f + ' no se ha guardado bien');
+    };
+    await escribe('bitacora-original.json', D);
+    await escribe(nombre, nuevo.doble.plan);
+    await escribe('diario.json', sacaDiario(nuevo));
+    await tripDir.removeEntry('bitacora.json');
+
+    const i = tripHandles.findIndex(t => t.folder === tripDir.name);
+    tripHandles[i].data = await leeViaje(tripDir);
+    await openTrip(i);
+    status('✓ Separado en ' + nombre + ' y diario.json');
+  } catch (e) { status('No se pudo separar: ' + e.message + '. Tu bitácora sigue como estaba.', true); }
 }
 
 /* ─── PANTALLA: MAPAMUNDI ─── */
@@ -763,8 +1465,8 @@ async function scanTrips(alPintar) {
 let mundiViajes = [];        // copia congelada: el escaneo de fondo reordena tripHandles
 let mundiModo = 'viajes';    // 'viajes' = un punto por viaje · 'puntos' = todos
 
-function showWorldMap() {
-  if (!rootHandle) { showLibrary(); return; }
+async function showWorldMap() {
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   tripDir = null; D = null;
   marcaPantalla({ v: 'mundi' });
   applyTheme('crucero');
@@ -898,7 +1600,8 @@ async function showLibrary() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) {
+  const carpeta = rootHandle || (tripHandles.length ? dormida : null);
+  if (!carpeta) {
     el('app').innerHTML = `<div class="library">
       <div class="lib-title">Bitácoras de viaje</div>
       <div class="lib-sub">Un cuaderno de aventuras por cada viaje</div>
@@ -910,8 +1613,10 @@ async function showLibrary() {
       </div></div>`;
     return;
   }
-  el('btn-root').textContent = '📁 ' + rootHandle.name;
-  el('btn-root').classList.add('connected');
+  if (!dormida) {
+    el('btn-root').textContent = '📁 ' + carpeta.name;
+    el('btn-root').classList.add('connected');
+  }
 
   if (!tripHandles.length && escaneando) {
     el('app').innerHTML = `<div class="library">
@@ -951,11 +1656,12 @@ async function showLibrary() {
   el('app').innerHTML = `<div class="library">
     <div class="lib-title">Bitácoras</div>
     ${tabs('viajes')}
-    <div class="lib-sub">${tripHandles.length} viaje${tripHandles.length > 1 ? 's' : ''} en ${esc(rootHandle.name)}${escaneando ? ' · buscando…' : ''} · <a href="#" onclick="refreshLibrary();return false" style="color:#a8cce0">actualizar</a></div>
+    <div class="lib-sub">${tripHandles.length} viaje${tripHandles.length > 1 ? 's' : ''} en ${esc(carpeta.name)}${dormida ? ' · última lectura: toca donde quieras y acepta el permiso para ponerla al día' : ''}${escaneando ? ' · buscando…' : ''} · <a href="#" onclick="refreshLibrary();return false" style="color:#a8cce0">actualizar</a></div>
     <div class="row" style="justify-content:center;margin-bottom:1.2rem">
-      <button class="tb-btn primary" onclick="newAlbumTrip()">🏖️ Nuevo viaje de vacaciones</button>
+      ${dormida ? '' : '<button class="tb-btn primary" onclick="newAlbumTrip()">🏖️ Nuevo viaje de vacaciones</button>'}
       ${tripHandles.some(t => (t.resumen.puntos || []).length) ? '<button class="tb-btn" onclick="showWorldMap()">🌍 Mapamundi</button>' : ''}
     </div>
+    ${bannerConflictos(c => c.carpeta !== 'Momentos' && c.carpeta !== 'Cervezas')}
     ${grupos}</div>`;
 
   observaPortadas();
@@ -996,6 +1702,12 @@ function observaPortadas() {
 // La tarjeta lleva la carpeta y no un índice: mientras se escanea, la lista
 // cambia de orden bajo los pies y un número apuntaría a otro viaje.
 async function abreViaje(folder, destino) {
+  if (!rootHandle) {   // al dar el permiso se relee todo, y se abre al acabar
+    viajePedido = folder;
+    status('Abriendo…');
+    if (!await reconecta()) viajePedido = null;
+    return;
+  }
   const i = tripHandles.findIndex(t => t.folder === folder);
   if (i < 0) { status('No encuentro ese viaje. Pulsa Actualizar.', true); return; }
   const t = tripHandles[i];
@@ -1003,10 +1715,10 @@ async function abreViaje(folder, destino) {
     if (!t.handle) t.handle = await rootHandle.getDirectoryHandle(folder);
     if (!t.data) {
       status('Abriendo…');
-      t.data = JSON.parse(await (await (await t.handle.getFileHandle('bitacora.json')).getFile()).text());
+      t.data = await leeViaje(t.handle);
       t.resumen = resumenViaje(t.data, folder);
       t.status = tripStatus(t.data);
-    }
+    } else await releeViaje(t).catch(e => avisa('No se pudo releer el viaje: ' + e.message, true));   // pudo cambiarlo otro dispositivo
   } catch (e) { status('No se pudo abrir el viaje: ' + e.message, true); return; }
   await openTrip(i);
   if (!destino) return;
@@ -1017,8 +1729,32 @@ async function abreViaje(folder, destino) {
   }, 250);
 }
 
+// `#viaje=carpeta`: Global Manager abre así un viaje. Espera a que acabe el escaneo, que cambia la lista de viajes
+// mientras dura, y al permiso de la carpeta si falta.
+let viajePedido = null;
+function miraEnlace() {
+  const m = /^#viaje=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  try { viajePedido = decodeURIComponent(m[1]); } catch (e) { status('El enlace del viaje no se entiende', true); }
+  history.replaceState(history.state, '', location.pathname);
+}
+async function abrePedido() {
+  if (!viajePedido || !rootHandle || escaneando) return;
+  const folder = viajePedido;
+  viajePedido = null;
+  if (tripHandles.some(t => t.folder === folder)) await abreViaje(folder);
+  else status(`No encuentro el viaje «${folder}» en esta carpeta`, true);
+}
+window.addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#viaje=')) return;
+  miraEnlace();
+  history.replaceState({ bit: true }, '');
+  abrePedido().catch(e => status('No se pudo abrir el viaje: ' + e.message, true));
+});
+
 async function refreshLibrary() {
-  if (!rootHandle) return;
+  if (!rootHandle) { await reconecta(); return; }
+  viajesPrevios = tripHandles;
   tripHandles = [];
   showLibrary();
   await scanTrips(showLibrary);
@@ -1041,22 +1777,13 @@ function tabs(active) {
 }
 
 async function loadMoments() {
-  if (M) return M;
   momDir = await rootHandle.getDirectoryHandle('Momentos', { create: true });
-  try {
-    const fh = await momDir.getFileHandle('momentos.json');
-    M = JSON.parse(await (await fh.getFile()).text());
-  } catch (_) { M = { schemaVersion: 1, people: [], moments: [] }; }
-  if (!Array.isArray(M.people)) M.people = [];
-  if (!Array.isArray(M.moments)) M.moments = [];
+  M = await leeLista(M, momDir, 'momentos.json', { schemaVersion: 1, people: [], moments: [] }, ['people', 'moments']);
+  await buscaConflictos(momDir, 'Momentos').catch(() => {});
   return M;
 }
 
-async function saveMoments() {
-  if (!await ensurePermission(momDir)) { status('Sin permiso de escritura', true); return false; }
-  await writeFile('momentos.json', new Blob([JSON.stringify(M, null, 2)], { type: 'application/json' }), momDir);
-  return true;
-}
+const saveMoments = () => guardaLista(M, momDir, 'momentos.json');
 
 const fmtDate = iso => {
   if (!iso) return '';
@@ -1073,9 +1800,11 @@ async function showMoments() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) { showLibrary(); return; }
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   marcaPantalla({ v: 'momentos' });
-  await loadMoments();
+  try { await loadMoments(); }
+  catch (e) { status('No se pudieron abrir los momentos: ' + e.message, true); return; }
+  if (pantallaActual.v !== 'momentos') return;   // se cambió de pantalla mientras se leía
 
   const lista = M.moments.slice().sort((a, b) => (b.datetime || '').localeCompare(a.datetime || ''));
   const cuerpo = lista.length ? lista.map(m => {
@@ -1098,6 +1827,7 @@ async function showMoments() {
     ${tabs('momentos')}
     <div class="lib-sub">${M.moments.length} momento${M.moments.length === 1 ? '' : 's'} guardado${M.moments.length === 1 ? '' : 's'}</div>
     <button class="tb-btn primary big" onclick="newMoment()">✨ Nuevo momento</button>
+    ${bannerConflictos(c => c.carpeta === 'Momentos')}
     <div class="mom-list">${cuerpo}</div></div>`;
 
   for (const m of lista) for (const f of (m.photos || [])) {
@@ -1420,21 +2150,13 @@ const fmtFecha = iso => {
 };
 
 async function loadBeers() {
-  if (B) return B;
   beerDir = await rootHandle.getDirectoryHandle('Cervezas', { create: true });
-  try {
-    const fh = await beerDir.getFileHandle('cervezas.json');
-    B = JSON.parse(await (await fh.getFile()).text());
-  } catch (_) { B = { schemaVersion: 1, beers: [] }; }
-  if (!Array.isArray(B.beers)) B.beers = [];
+  B = await leeLista(B, beerDir, 'cervezas.json', { schemaVersion: 1, beers: [] }, ['beers']);
+  await buscaConflictos(beerDir, 'Cervezas').catch(() => {});
   return B;
 }
 
-async function saveBeers() {
-  if (!await ensurePermission(beerDir)) { status('Sin permiso de escritura', true); return false; }
-  await writeFile('cervezas.json', new Blob([JSON.stringify(B, null, 2)], { type: 'application/json' }), beerDir);
-  return true;
-}
+const saveBeers = () => guardaLista(B, beerDir, 'cervezas.json');
 
 /* ─── LISTA ─── */
 function estrellas(b) {
@@ -1454,7 +2176,7 @@ function beerCard(b) {
   const meta = sitio + [b.style, fmtFecha(b.datetime)]
     .filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   // solo la portada: pintar las tres fotos de cada ficha eran 332 archivos que leer
-  // de Drive antes de ver nada. Las demás están a un toque, en la galería.
+  // de la carpeta antes de ver nada. Las demás están a un toque, en la galería.
   const portada = fotos.length ? `<div class="beer-portada" data-foto="${esc(fotos[0])}"
       data-galeria="${esc(b.id)}">${fotos.length > 1 ? `<span class="beer-mas">+${fotos.length - 1}</span>` : ''}</div>` : '';
   return `<div class="beer-card" id="card-${esc(b.id)}">
@@ -1478,16 +2200,18 @@ async function showBeers() {
   el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
 
-  if (!rootHandle) { showLibrary(); return; }
+  if (!rootHandle && !await reconecta()) { showLibrary(); return; }
   marcaPantalla({ v: 'cervezas' });
   try { await loadBeers(); }
   catch (e) { status('No se pudo abrir la carpeta Cervezas: ' + e.message, true); return; }
+  if (pantallaActual.v !== 'cervezas') return;
 
   if (!B.beers.length) {
     el('app').innerHTML = `<div class="library">
       <div class="lib-title">Bitácoras</div>
       ${tabs('cervezas')}
       <div class="lib-sub">Ninguna cerveza apuntada todavía</div>
+      ${bannerConflictos(c => c.carpeta === 'Cervezas')}
       <div class="lib-empty">
         <h2>El cuaderno de cervezas</h2>
         <p>Cada cerveza que pruebas por ahí: cómo estaba, dónde fue y con quién.</p>
@@ -1505,6 +2229,7 @@ async function showBeers() {
     <div class="lib-title">Bitácoras</div>
     ${tabs('cervezas')}
     <div class="lib-sub" id="beer-count"></div>
+    ${bannerConflictos(c => c.carpeta === 'Cervezas')}
     <div class="beer-tools">
       <input type="search" id="beer-q" placeholder="Buscar por nombre, estilo, sitio…" value="${esc(beerQuery)}"
         oninput="filterBeers(this.value)">
@@ -1548,7 +2273,7 @@ async function renderBeerList() {
 /* ─── MINIATURAS ─── */
 // Con ciento y pico cervezas son varios cientos de fotos: leerlas todas al entrar
 // dejaba la pestaña minutos en blanco, incluso con la caché llena. Se piden solo
-// las que van entrando en pantalla, y de dos en dos porque Drive no da para más.
+// las que van entrando en pantalla, y de dos en dos porque el acceso a archivos de Android no da para más.
 let beerObs = null;
 const colaFotos = [];
 let obrerosFoto = 0;
@@ -1619,7 +2344,7 @@ async function miniaturaCerveza(foto) {
   return src;
 }
 
-// Drive sirve los archivos de uno en uno: se dejan pasar dos a la vez como mucho,
+// Android sirve los archivos de uno en uno: se dejan pasar dos a la vez como mucho,
 // aunque arriba haya más hilos pidiendo miniaturas ya cacheadas.
 let enCurso = 0;
 const esperando = [];
@@ -2077,7 +2802,7 @@ let impNombre = '';      // nombre de la carpeta elegida
 let impUbic = null;      // ubicaciones.json encontrado junto a las notas
 let keepVistos = 0;      // archivos recorridos, solo para ir dando señales de vida
 
-// Drive en Android sirve los archivos de uno en uno; de dos en dos va bien y con
+// Android sirve los archivos de uno en uno; de dos en dos va bien y con
 // más caducan, igual que al cargar las fotos de un viaje.
 async function enLotes(lista, n, fn) {
   let i = 0;
@@ -2086,7 +2811,7 @@ async function enLotes(lista, n, fn) {
   }));
 }
 
-// Un archivo que Drive no llega a servir dejaba la importación colgada para siempre
+// Un archivo que el sistema no llega a servir dejaba la importación colgada para siempre
 const conTiempo = (promesa, ms) => Promise.race([promesa,
   new Promise((_, rechaza) => setTimeout(() => rechaza(new Error('tardó demasiado')), ms))]);
 
@@ -2121,7 +2846,7 @@ async function importKeep() {
       try {
         const j = JSON.parse(await conTiempo(entry.getFile().then(f => f.text()), 20000));
         if (!j.isTrashed) leidas[i] = notaDeKeep(j, entry.name);
-      } catch (_) { fallos++; /* no es una nota, o Drive no la sirvió */ }
+      } catch (_) { fallos++; /* no es una nota, o el sistema no la sirvió */ }
       hechas++;
       if (hechas % 5 === 0 || hechas === jsons.length) status(`Leyendo notas… ${hechas} de ${jsons.length}`);
     });
@@ -2355,12 +3080,9 @@ async function openTrip(i) {
     if (!t) { status('No encuentro ese viaje. Pulsa Actualizar.', true); return; }
     tripDir = t.handle;
     D = t.data;
-    if (!D.visited) D.visited = [];
-    ['journals', 'caught', 'photoFiles', 'statueFiles', 'moments'].forEach(k => { if (!D[k]) D[k] = {}; });
-    dayDraft = null; albumDraft = null; cancelPick();
+    dayDraft = null; albumDraft = null; planNuevo = importando = null; cancelPick();
 
     const album = esAlbum(D);
-    if (album && !Array.isArray(D.entries)) D.entries = [];
     if (!album && (!Array.isArray(D.days) || !D.days.length)) { renderOldFormat(t); return; }
 
     urls = {}; fullUrls = {}; pending = [];
@@ -2415,7 +3137,7 @@ function importItinerary(i) {
       tripDir = t.handle;
       if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
       await writeFile('bitacora.json', new Blob([JSON.stringify(merged, null, 2)], { type: 'application/json' }));
-      t.data = merged;
+      t.data = await leeViaje(tripDir);
       status('✓ Itinerario añadido — tus reseñas y fotos siguen intactas');
       await openTrip(i);
     } catch (e) { status('No se pudo leer el archivo: ' + e.message, true); }
@@ -2522,8 +3244,8 @@ async function loadMedia() {
   if (!missing.length) { status('✓ Viaje abierto'); return; }
 
   // 2) Lo que falta: se lee del disco una sola vez y queda cacheado.
-  //    De dos en dos como mucho: los proveedores de archivos en la nube
-  //    (Drive en Android) sirven de uno en uno y con más peticiones caducan.
+  //    De dos en dos como mucho: los proveedores de archivos de
+  //    Android sirven de uno en uno y con más peticiones caducan.
   status(`Preparando ${missing.length} imágenes (solo esta vez)…`);
   let done = 0;
 
@@ -2619,6 +3341,9 @@ function W(key, fallback) { return (D.trip?.wording || {})[key] || fallback; }
    cuarto caso que no saben ver: un viaje con fechas que al final no se hizo.
    Eso se marca a mano y manda sobre las fechas.
    ═══════════════════════════════════════════════════════ */
+// Global Manager busca la lista que enlaza a esta carpeta, o la crea. Va tras la almohadilla: nada de esto llega al servidor.
+const urlTareas = () => '../Vgh_GlobalManager/#viaje=' + encodeURIComponent(tripDir.name) + '&t=' + encodeURIComponent(D.trip?.title || tripDir.name);
+
 function barraEstado() {
   const actual = tripStatus(D);
   const aMano = !!ALIAS[String((D.trip || {}).status || '').trim().toLowerCase()];
@@ -2629,6 +3354,8 @@ function barraEstado() {
     ${aMano ? `<button class="est-chip auto" onclick="cambiaEstado('auto')"
         title="Volver a deducirlo de las fechas">↺ Automático</button>`
       : '<span class="est-auto">lo deducen las fechas</span>'}
+    <a class="est-chip" style="margin-left:auto;text-decoration:none" href="${esc(urlTareas())}" target="_blank" rel="noopener"
+      title="La lista de este viaje en Global Manager">✓ Tareas</a>
   </div>`;
 }
 
@@ -2707,7 +3434,7 @@ function showLogistics() {
     <div class="lib-title">La trastienda</div>
     <div class="lib-sub">${esc(tr.title || 'Este viaje')}</div>
     <div class="log-aviso">Lo de aquí no sale en el viaje, ni en el PDF, ni en el recuerdo, ni en el póster.
-      Se guarda en el <code>bitacora.json</code> y entra en la copia ZIP.</div>`;
+      Se guarda en la carpeta del viaje y entra en la copia ZIP.</div>`;
 
   const gasto = (L.budget || []).filter(x => x);
   if (gasto.length) {
@@ -2830,7 +3557,7 @@ function renderTrip() {
     <div class="section-heading">📜 ${esc(W('diaryTitle', 'El diario del viaje'))}</div>`;
 
   days.forEach((d, i) => { h += dayCard(d, i); });
-  h += scoreboard() + `</main>`;
+  h += scoreboard() + avisoPlan() + panelClaude() + botonSeparar() + `</main>`;
   el('app').innerHTML = h;
 
   days.forEach((d, i) => { renderPhotos(i); renderDayMoments(i); (d.hunt?.items || []).forEach((_, j) => renderStatue(i, j)); updateHuntBadge(i); });
@@ -2996,10 +3723,11 @@ async function guardaFotosDia(i, archivos) {
     for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
-        const n = Object.keys(D.photoFiles).filter(k => k.startsWith(`day-${i}-`)).length;
-        const key = `day-${i}-${n}`;
-        const name = `foto_dia${i + 1}_${Date.now()}_${n}.jpg`;
+        const name = `foto_dia${i + 1}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`;
         await writeFile(name, blob);
+        let n = 0;   // el primer hueco: contando las que hay, tras borrar una se pisaba otra
+        while (`day-${i}-${n}` in D.photoFiles) n++;
+        const key = `day-${i}-${n}`;
         D.photoFiles[key] = name;
         const m = thumbSize(false);
         const thumb = await compressImage(blob, m, m, thumbQuality());
@@ -3280,7 +4008,7 @@ async function guardaFotosMomentoDia(archivos) {
     for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
-        const name = `momento_dia${dayDraft.day + 1}_${dayDraft.id}_${dayDraft.photos.length}.jpg`;
+        const name = `momento_dia${dayDraft.day + 1}_${dayDraft.id}_${dayDraft.photos.length}_${Date.now()}.jpg`;
         await writeFile(name, blob);
         const max = thumbSize(false);
         const thumb = await compressImage(blob, max, max, thumbQuality());
@@ -3613,7 +4341,7 @@ async function guardaFotosTarjeta(archivos) {
     for (const file of archivos) {
       try {
         const blob = await compressImage(file, 1400, 1400, 0.78);
-        const name = `tarjeta_${albumDraft.id}_${albumDraft.photos.length}.jpg`;
+        const name = `tarjeta_${albumDraft.id}_${albumDraft.photos.length}_${Date.now()}.jpg`;
         await writeFile(name, blob);
         const max = thumbSize(false);
         const thumb = await compressImage(blob, max, max, thumbQuality());
@@ -3723,19 +4451,23 @@ function closeLightbox() {
 }
 
 /* ─── GUARDADO ─── */
-async function save() {
-  if (!tripDir) return;
-  clearTimeout(saveTimer);
-  return new Promise(res => {
-    saveTimer = setTimeout(async () => {
-      try {
-        if (!await ensurePermission(tripDir)) { status('Sin permiso para guardar', true); return res(); }
-        const blob = new Blob([JSON.stringify(D, null, 2)], { type: 'application/json' });
-        await writeFile('bitacora.json', blob);
-      } catch (e) { status('No se pudo guardar: ' + e.message, true); }
-      res();
-    }, 250);
-  });
+// Espera un poco para juntar varios cambios seguidos. El viaje y su carpeta se fijan al pedirlo, no al escribir:
+// si se sale de la pantalla antes, se guarda igual.
+function save() {
+  if (!tripDir) return Promise.resolve();
+  const d = D, dir = tripDir;
+  let e = esperas.get(d);
+  if (!e) { e = {}; e.fin = new Promise(r => { e.res = r; }); esperas.set(d, e); }
+  clearTimeout(e.timer);
+  e.timer = setTimeout(async () => {
+    esperas.delete(d);
+    try {
+      if (!await ensurePermission(dir)) throw new Error('falta el permiso de escritura en la carpeta');
+      await guardaViaje(d, dir);
+    } catch (x) { avisa('No se pudo guardar: ' + x.message, true); }
+    e.res();
+  }, 250);
+  return e.fin;
 }
 
 /* ─── MAPA ─── */
@@ -3839,7 +4571,10 @@ async function exportZip() {
   try {
     status('Preparando copia…');
     const zip = new JSZip();
-    zip.file('bitacora.json', JSON.stringify(D, null, 2));
+    if (D.doble) {
+      zip.file(D.doble.nombre, JSON.stringify(D.doble.plan, null, 2));
+      zip.file('diario.json', JSON.stringify(sacaDiario(D), null, 2));
+    } else zip.file('bitacora.json', JSON.stringify(D, null, 2));
     const all = { ...D.photoFiles };
     Object.entries(D.statueFiles).forEach(([k, v]) => all['s-' + k] = v);
     Object.values(D.moments || {}).forEach(lista =>
@@ -4162,7 +4897,7 @@ async function generateKeepsake() {
     if (!await ensurePermission(tripDir)) { status('Sin permiso de escritura en la carpeta', true); return; }
     const fotos = fotosDelViaje();
     const imgs = {};
-    // De dos en dos, como el resto de lecturas: Drive en Android sirve los archivos de uno en uno
+    // De dos en dos, como el resto de lecturas: Android sirve los archivos de uno en uno
     for (let i = 0; i < fotos.length; i += 2) {
       const lote = fotos.slice(i, i + 2);
       await Promise.all(lote.map(async ([f, k]) => {
@@ -4368,13 +5103,33 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 // Al volver a la app: se busca una versión nueva (solo se ofrece) y se releen los viajes, que pudo cambiar otro dispositivo.
 let ultimaVuelta = Date.now();
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || Date.now() - ultimaVuelta < 20000) return;
+async function releePantalla() {
+  const v = pantallaActual.v;
+  if ((v === 'viaje' || v === 'trastienda') && D) {
+    const t = tripHandles.find(x => x.data === D);
+    if (!t || escribiendo()) return;
+    const resenas = { ...D.journals };
+    if (!await releeViaje(t)) return;
+    if (D !== t.data) return;
+    urls = {}; fullUrls = {}; pending = [];
+    repintaPorFuera(resenas);
+    status('Viaje actualizado con los cambios de otro dispositivo');
+  } else if (v === 'momentos' || v === 'cervezas') {
+    const antes = v === 'momentos' ? M : B, avisos = conflictos.length;
+    const ahora = await (v === 'momentos' ? loadMoments() : loadBeers());
+    if ((ahora !== antes || conflictos.length !== avisos) && pantallaActual.v === v) await (v === 'momentos' ? showMoments() : showBeers());
+  }
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  if (rootHandle && !dormida && await rootHandle.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt') !== 'granted') duerme(rootHandle);
+  if (dormida || Date.now() - ultimaVuelta < 20000) return;
   ultimaVuelta = Date.now();
   if (swReg) swReg.update().catch(() => {});
   if (rootHandle && !escaneando && pantallaActual.v === 'viajes') {
     scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); }).catch(e => status('No se pudieron releer los viajes: ' + e.message, true));
   }
+  if (rootHandle) releePantalla().catch(e => status('No se pudo releer la carpeta: ' + e.message, true));
 });
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); installEvent = e;
@@ -4398,6 +5153,7 @@ window.addEventListener('unhandledrejection', e => {
 
 /* ─── ARRANQUE ─── */
 (async function init() {
+  miraEnlace();
   await cacheInit();
   const saved = await recallRoot();
   if (saved) {
@@ -4408,29 +5164,13 @@ window.addEventListener('unhandledrejection', e => {
         escaneando = true;               // ...y se relee la carpeta por detrás
         setTimeout(() => scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); }), 0);
       } else {
-        el('btn-root').textContent = '📁 Reconectar ' + saved.name;
-        el('btn-root').removeAttribute('onclick');
-        el('btn-root').onclick = async () => {
-          if (pickerBusy) return;
-          pickerBusy = true;
-          let ok = false;
-          try { ok = await ensurePermission(saved); } catch (_) {} finally { pickerBusy = false; }
-          if (ok) {
-            rootHandle = saved;
-            el('btn-root').onclick = pickRoot;
-            await indiceGuardado();
-            showLibrary();
-            scanTrips(() => { if (pantallaActual.v === 'viajes') showLibrary(); });
-          } else {
-            status('Permiso no concedido. Pulsa otra vez para elegir la carpeta a mano.', true);
-            el('btn-root').textContent = '📁 Elegir carpeta';
-            el('btn-root').onclick = pickRoot;
-          }
-        };
+        duerme(saved);
+        await indiceGuardado();          // mientras tanto se ve la última lectura
       }
     } catch (_) {}
   }
   showLibrary();
+  miraRecibido().catch(e => status('No se pudo leer lo compartido: ' + e.message, true));
 })();
 </script>
 </body>

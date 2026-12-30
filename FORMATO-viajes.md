@@ -11,6 +11,36 @@ Si algo de una conversación contradice a este documento, manda el documento.
 
 ---
 
+## 0. Plan y diario: quién escribe cada archivo
+
+Un viaje con itinerario puede ir en **dos archivos de la misma carpeta**. Es la forma de trabajar con Claude:
+
+| archivo | quién lo escribe | qué lleva |
+|---|---|---|
+| `plan-001.json`, `plan-002.json`… | Claude | todo lo de §3 menos los campos de estado, y `logistics` |
+| `diario.json` y las fotos | solo la app | reseñas, fotos, capturas, momentos, estado, nombres y trastienda privada |
+
+**Reglas para Claude**
+
+1. Escribe solo archivos `plan-NNN.json`. Nunca abras, leas, busques dentro ni modifiques `diario.json`,
+   `bitacora.json`, `bitacora-original.json` ni las fotos. Para localizar la carpeta, busca por nombre y sin extractos.
+2. Cada cambio es un archivo nuevo con el número siguiente. No se sobrescribe ni se borra el anterior: la app usa el
+   más alto que pueda leer.
+3. `trip.id` no cambia nunca: es lo que une el plan con el diario. Si no coincide, la app no abre el viaje.
+4. Cada día, cada objetivo de `hunt.items` y cada trámite de `logistics.todo` llevan un `id` fijo, sin `/`. Al
+   mover o reescribir algo conserva su `id`; a lo nuevo ponle uno nuevo, y no reutilices el de algo quitado.
+5. No incluyas `visited`, `journals`, `caught`, `photoFiles`, `statueFiles` ni `moments`. En `crew`, nada de nombres
+   reales de menores: usa motes.
+
+Los archivos `diario (conflicto …).json`, `bitacora (conflicto …).json` y `*.sync-conflict-*.json` son otras versiones de lo
+que escribe la app: valen para ellos las mismas reglas que para `diario.json`.
+
+Lo escrito en un día que desaparece del plan no se pierde: la app lo enseña al final del viaje. Si en la carpeta hay
+un `bitacora.json`, manda él y los planes se ignoran; el botón **Separar plan y diario** hace el cambio. Los viajes de
+vacaciones siguen en un solo archivo.
+
+---
+
 ## 1. Qué se produce
 
 Un único archivo `bitacora.json` que describe un viaje entero: días, historia, rutas a pie, caza de tesoros y

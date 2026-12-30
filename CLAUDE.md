@@ -7,8 +7,8 @@ tesoros con puntos) y momentos sueltos. Sin backend, sin base de datos, sin buil
 
 Estas condicionan casi cada decisión. Antes de proponer un cambio, comprobar que no choca con ninguna:
 
-1. **Se usa desde Chrome en Android**, sobre una carpeta de Google Drive montada por el proveedor de
-   archivos del sistema. Es el escenario principal, no el de escritorio.
+1. **Se usa desde Chrome en Android**, sobre una carpeta local que sincroniza Syncthing (antes, Google Drive).
+   Es el escenario principal, no el de escritorio.
 2. **Todo el HTML, CSS y JS va en `index.html`**, en un solo archivo. Sin bundler, sin npm, sin frameworks.
    Se edita, se sube al repo y funciona.
 3. **Debe funcionar sin conexión y sin pedir nada fuera.** Las librerías van en `lib/`, sin CDN. La
@@ -46,6 +46,15 @@ si se cambia el formato, actualizar ese documento en el mismo commit.
 Hay dos clases de viaje: con **itinerario** preparado (`days`, historia, rutas, caza de tesoros) y de
 **vacaciones** (`trip.kind: "album"`, sin `days`, con tarjetas en `entries`). Los primeros los prepara un
 proyecto de Claude; los segundos los crea la propia app.
+
+Un viaje con itinerario puede ir partido en `plan-NNN.json` (lo escribe Claude, la app no lo toca) y `diario.json`
+(lo escribe la app). `leeViaje()`, `juntaViaje()` y `sacaDiario()` traducen entre los `id` del disco y las posiciones
+de `D`; `D.doble` no es enumerable. Un `diario.json` que existe y no se lee **corta la apertura**: abrirlo vacío lo
+borraría al guardar. Reglas en `FORMATO-viajes.md` §0. **Claude no lee nunca el diario ni las fotos.**
+
+`compartePlan()` y `aceptaPlan()` llevan el plan a la app de Claude y lo traen de vuelta, sin conexión propia (decisión
+del usuario: nada de API). Se comparte siempre `D.doble.plan`, **nunca `D`**, que ya lleva mezclado el diario. De vuelta puede entrar por el menú de compartir de Android (`share_target` del manifiesto): `sw.js`
+recoge el POST y lo deja en la caché, y `miraRecibido()` lo ofrece al abrir.
 
 `logistics` es la trastienda del viaje (presupuesto, hoteles, billetes, trámites): la app la guarda y la
 enseña aparte, nunca junto al viaje. El esquema, en `FORMATO-viajes.md` §3.ter; la plantilla para encargarle
@@ -102,7 +111,7 @@ Bloques principales, en orden dentro del `<script>`:
   antes de ver nada, y enseñar solo la primera sin salida dejaba las otras inalcanzables. `observaMiniaturas()`
   pide cada portada cuando su ficha se acerca a la pantalla; `miniaturaCerveza()` pinta el archivo tal cual y
   deja la miniatura cociéndose en segundo plano para la próxima visita; `enCola()` no deja pasar más de dos
-  lecturas de Drive a la vez. El mapa de la lista (`initBeerMap()`)
+  lecturas a la vez. El mapa de la lista (`initBeerMap()`)
   sigue al buscador; el del formulario (`initBeerFormMap()`) es de una sola cerveza y cualquier toque mueve su
   marcador. Los dos van con `zoomAnimation: false`: al cambiar de pantalla se destruye el mapa y una animación
   de zoom en vuelo revienta al terminar sobre un contenedor que ya no existe. `aplicaUbicaciones()` vuelca un
@@ -132,9 +141,18 @@ Bloques principales, en orden dentro del `<script>`:
   y la CSP no necesita `media-src` —comprobado con cámara falsa y la CSP puesta—. Va con `object-fit: contain`
   porque recortar la vista engañaría: la foto se guarda con todo el encuadre. `cierraCamara()` para las pistas
   del stream siempre, también cuando se sale con el botón atrás, o la cámara se queda encendida.
-- **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos: Drive en
+- **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos:
   Android sirve los archivos de uno en uno y con más concurrencia caducan.
-- **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`.
+- **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`. Los JSON propios **nunca se escriben a pelo**: pasan por
+  `guardaViaje()` o `guardaLista()`, que releen el archivo y, si cambió en otro dispositivo, juntan las tres versiones
+  (`junta()`: la leída, la de aquí y la de fuera). `BASE` recuerda el texto leído; todo lo que se lea del disco tiene que
+  apuntarse ahí con `apunta()`. Todo va por `enFila()`: no llamarla desde dentro (se bloquea). Un archivo que no se puede leer
+  no se pisa. `releeViaje()` y `releePantalla()` traen lo de fuera, sin tocar lo que esté sin guardar.
+- **Conflictos de Syncthing** — `buscaConflictos()`, `bannerConflictos()`, `resuelveConflicto()`: los `*.sync-conflict-*.json` se
+  avisan y se juntan solo si se pulsa; la copia va a `.papelera/`. Sin versión común, lo borrado puede volver.
+- **Tareas del viaje** — viven en Global Manager, no aquí. `urlTareas()` abre su lista y `miraEnlace()`/`abrePedido()` atienden
+  la vuelta (`#viaje=carpeta`). Siempre tras la almohadilla: en `?…` llegaría al servidor.
+- **Permiso** — solo se puede pedir tras un gesto: `duerme()` deja la carpeta en espera y el primer toque llama a `reconecta()`.
 - **Mapa** — Leaflet, `initMap()`. Las rutas a pie aparecen al superar cierto zoom.
 - **Recuerdo** — `cuerpoRecuerdo()` y `docRecuerdo()` arman el documento del viaje (portada, días o tarjetas,
   diario, momentos, marcador). De ahí salen tres cosas: `generatePDF()` lo abre en una ventana y lanza el

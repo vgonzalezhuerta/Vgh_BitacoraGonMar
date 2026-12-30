@@ -90,18 +90,29 @@ El botón atrás del móvil vuelve a la pantalla anterior: de un formulario a su
 y desde los viajes ya sí cierra la app. Con una foto ampliada, atrás la cierra sin moverte de sitio.
 
 En el móvil funciona igual, y de hecho es el uso principal: Chrome en Android abre la carpeta a través del
-proveedor de archivos del sistema, así que vale una carpeta de Google Drive sincronizada. En iPhone y iPad no,
+proveedor de archivos del sistema, así que vale una carpeta sincronizada con Syncthing. En iPhone y iPad no,
 porque Safari no trae la API que lee carpetas.
+
+### Si usas la app en dos dispositivos
+
+Al guardar, la app mira si el archivo cambió en otro dispositivo y junta los dos cambios. Si los dos tocaron la misma
+reseña, se quedan los dos textos, uno debajo del otro. Si tocaron otro dato igual, vale el de este dispositivo y la otra
+versión queda al lado como `… (conflicto <fecha>).json`.
+
+Si Syncthing ha dejado una copia `….sync-conflict-….json`, sale un aviso con el botón **Juntar las dos**. La copia no se
+pierde: pasa a la carpeta `.papelera`.
 
 ## Uso de la app
 
-1. **Elegir carpeta** → selecciona tu carpeta raíz de viajes. Queda recordada: en visitas siguientes basta con
-   pulsar *Reconectar*.
+1. **Elegir carpeta** → selecciona tu carpeta raíz de viajes. Queda recordada: en visitas siguientes ves la
+   última lectura y, al primer toque, el navegador te pide el permiso. Si lo rechazas, pulsa *Reconectar*.
 2. Toca un viaje para abrirlo. Marca paradas visitadas, escribe reseñas, añade fotos del día y captura
    objetivos con la cámara.
-3. Todo se guarda al instante en el `bitacora.json` de ese viaje; las fotos se comprimen y se escriben como
+3. **✓ Tareas**, junto al estado del viaje, abre su lista en Global Manager; la primera vez la crea. Si cambias el nombre de la
+   carpeta del viaje, el enlace deja de encontrarlo.
+4. Todo se guarda al instante en el `bitacora.json` de ese viaje; las fotos se comprimen y se escriben como
    `.jpg` en su carpeta.
-4. **Copia** descarga un ZIP del viaje completo. **PDF** abre el diálogo de impresión: elige *Guardar como PDF*.
+5. **Copia** descarga un ZIP del viaje completo. **PDF** abre el diálogo de impresión: elige *Guardar como PDF*.
 
 La pestaña **Momentos** guarda instantes sueltos fuera de los viajes: fecha y hora, reseña, fotos y quién
 estaba. Van a `Momentos/momentos.json`, que la app crea sola la primera vez.
@@ -141,7 +152,7 @@ Todo se guarda en `Cervezas/cervezas.json` de tu carpeta raíz. La app crea la c
 ### Traer las cervezas de Google Keep
 
 Si venías apuntándolas en Keep, se importan de una vez. Es más cómodo hacerlo en un ordenador —hay que
-descomprimir un zip—, pero desde el móvil también vale si dejas la carpeta descomprimida en Drive:
+descomprimir un zip—, pero desde el móvil también vale si dejas la carpeta descomprimida en el móvil:
 
 1. Entra en [takeout.google.com](https://takeout.google.com), pulsa **No seleccionar ninguno** y marca solo
    **Keep**. Exporta y descarga el zip.
@@ -221,6 +232,19 @@ completo del viaje.
 
 El esquema está en [FORMATO-viajes.md](FORMATO-viajes.md), §3.ter, y la plantilla completa para encargarle un
 viaje a un agente de IA —con la trastienda incluida— en su §9.
+
+## Cambiar el plan con Claude
+
+En los viajes separados en plan y diario, al final del todo:
+
+1. **📤 Compartir plan** manda el plan a la app de Claude. Solo el plan: ni reseñas, ni fotos, ni trastienda privada.
+2. Le dices qué quieres cambiar y te devuelve un plan nuevo.
+3. **📥 Importar plan** lo lee, como archivo o pegado, y enseña qué cambia. Al aceptar se guarda con el número siguiente.
+
+En Android, con la app instalada, también vale al revés: en Claude, comparte el archivo del plan y elige GonMar. La app
+se abre con un aviso para revisarlo.
+
+El plan anterior se conserva. La app no se conecta con Claude ni necesita clave.
 
 ## El recuerdo del viaje
 
