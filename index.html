@@ -405,12 +405,22 @@ textarea:focus{outline:none;border-color:var(--accent)}
 .cam-aviso code{background:#ffffff1a;border-radius:4px;padding:.05rem .3rem;font-size:.85em}
 .cam-tira{display:flex;gap:.4rem;overflow-x:auto;padding:.5rem .6rem;background:#000000a6;min-height:0}
 .cam-tira:empty{display:none}
-.cam-tira button{flex:0 0 auto;width:62px;height:62px;border-radius:8px;overflow:hidden;padding:0;
+.cam-mini{flex:0 0 auto;width:74px;height:74px;border-radius:8px;overflow:hidden;
   border:2px solid var(--accent2);background:#222;position:relative}
-.cam-tira img{width:100%;height:100%;object-fit:cover;display:block}
-.cam-tira button.fuera{border-color:#ffffff40;opacity:.45}
-.cam-tira button.fuera::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;
-  justify-content:center;color:#fff;font-size:1.3rem;text-shadow:0 1px 3px #000}
+.cam-mini img{width:100%;height:100%;object-fit:cover;display:block}
+.cam-mini.fuera{border-color:#ffffff40}
+.cam-mini.fuera img{opacity:.38}
+.cam-mini .del-btn{width:22px;height:22px;font-size:.78rem;line-height:1}
+.cam-grande{position:absolute;inset:0;z-index:5;background:#000;display:flex;align-items:center;justify-content:center}
+.cam.con-grande .cam-sup,.cam.con-grande .cam-tira,.cam.con-grande .cam-inf{display:none}
+.cam-grande[hidden]{display:none}
+.cam-grande img{max-width:100%;max-height:100%;object-fit:contain}
+.cam-grande img.fuera{opacity:.34}
+.cam-g-cerrar{position:absolute;top:.7rem;right:.7rem}
+.cam-g-pie{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;
+  gap:.8rem;padding:.9rem 1rem 1.3rem;background:linear-gradient(transparent,#000000d9 42%)}
+.cam-g-cuenta{color:#fff;font-size:.9rem;font-variant-numeric:tabular-nums}
+#cam-g-toggle{font-size:.88rem;padding:.45rem .9rem}
 .cam-inf{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.8rem 1rem 1.4rem;
   background:#000;position:relative}
 .cam-pista{flex:0 1 auto;max-width:7.5rem;color:#ffffff9e;font-size:.7rem;line-height:1.2}
@@ -475,9 +485,19 @@ textarea:focus{outline:none;border-color:var(--accent)}
     <button class="cam-redondo" onclick="giraCamara()" title="Cambiar de cámara">🔄</button>
   </div>
   <div class="cam-aviso" id="cam-aviso" hidden></div>
+  <div class="cam-grande" id="cam-grande" hidden>
+    <img id="cam-grande-img" alt="">
+    <button class="cam-redondo cam-g-cerrar" onclick="cierraGrande()" title="Volver a la cámara">✕</button>
+    <button class="lightbox-nav prev" id="cam-g-prev" onclick="mueveGrande(-1)">‹</button>
+    <button class="lightbox-nav next" id="cam-g-next" onclick="mueveGrande(1)">›</button>
+    <div class="cam-g-pie">
+      <span class="cam-g-cuenta" id="cam-g-cuenta"></span>
+      <button class="tb-btn" id="cam-g-toggle" onclick="alternaGrande()"></button>
+    </div>
+  </div>
   <div class="cam-tira" id="cam-tira"></div>
   <div class="cam-inf">
-    <span class="cam-pista" id="cam-pista">Toca una foto para descartarla</span>
+    <span class="cam-pista" id="cam-pista">Toca una foto para verla en grande</span>
     <button class="cam-disparo" id="cam-disparo" onclick="disparaCamara()" aria-label="Hacer foto"></button>
     <button class="tb-btn primary" id="cam-usar" onclick="usaFotos()" disabled>Usar 0</button>
   </div>
@@ -642,6 +662,7 @@ function marcaPantalla(v) {
 }
 
 window.addEventListener('popstate', () => {
+  if (camGrande != null) { cierraGrande(); history.pushState({ bit: true }, ''); return; }
   if (camaraAbierta()) { cierraCamara(null); history.pushState({ bit: true }, ''); return; }
   if (location.hash.startsWith('#viaje=')) return;   // no es «atrás»: lo atiende hashchange
   const caja = el('lightbox');
@@ -1998,6 +2019,7 @@ function camaraMomento() { pideFotosCamara(guardaFotosMomento); }
    cada sitio pone su `guarda` y esto solo le entrega los blobs.
    ═══════════════════════════════════════════════════════ */
 let camStream = null, camTiradas = [], camResolver = null, camFrontal = false, camGuarda = null;
+let camGrande = null;   // índice de la foto que se está mirando en grande
 
 function pideFotos(guarda) {
   const input = el('photo-input');
@@ -2138,8 +2160,12 @@ function pintaTira() {
   const tira = el('cam-tira');
   if (!tira) return;
   tira.innerHTML = camTiradas.map((f, i) =>
-    `<button class="${f.usar ? '' : 'fuera'}" onclick="alternaFoto(${i})"
-      aria-label="Foto ${i + 1}${f.usar ? '' : ', descartada'}"><img src="${f.url}" alt=""></button>`).join('');
+    `<div class="cam-mini ${f.usar ? '' : 'fuera'}">
+      <img src="${f.url}" alt="Foto ${i + 1}${f.usar ? '' : ', descartada'}" onclick="abreGrande(${i})">
+      <button class="del-btn" onclick="alternaFoto(${i})"
+        aria-label="${f.usar ? 'Descartar' : 'Recuperar'} la foto ${i + 1}">${f.usar ? '✕' : '↺'}</button>
+    </div>`).join('');
+  if (camGrande != null) pintaGrande();
   const elegidas = camTiradas.filter(f => f.usar).length;
   el('cam-usar').textContent = 'Usar ' + elegidas;
   el('cam-usar').disabled = !elegidas;
@@ -2148,11 +2174,57 @@ function pintaTira() {
   el('cam-pista').hidden = !camTiradas.length;
 }
 
+// Ver la foto en grande es lo que decide: con una miniatura de 74 px no se sabe
+// si alguien salió con los ojos cerrados.
+function abreGrande(i) {
+  if (!camTiradas[i]) return;
+  camGrande = i;
+  el('cam-grande').hidden = false;
+  el('cam').classList.add('con-grande');
+  history.pushState({ bit: true }, '');   // el atrás vuelve a la cámara, no la cierra
+  pintaGrande();
+}
+
+function pintaGrande() {
+  if (camGrande == null) return;
+  const f = camTiradas[camGrande];
+  if (!f) { cierraGrande(); return; }
+  const img = el('cam-grande-img');
+  img.src = f.url;
+  img.classList.toggle('fuera', !f.usar);
+  el('cam-g-cuenta').textContent = `${camGrande + 1} / ${camTiradas.length}`;
+  const b = el('cam-g-toggle');
+  b.textContent = f.usar ? '✕ Descartar' : '↺ Recuperar';
+  b.classList.toggle('primary', !f.usar);
+  const varias = camTiradas.length > 1;
+  el('cam-g-prev').style.display = el('cam-g-next').style.display = varias ? '' : 'none';
+}
+
+function mueveGrande(paso) {
+  if (camGrande == null || !camTiradas.length) return;
+  camGrande = (camGrande + paso + camTiradas.length) % camTiradas.length;
+  pintaGrande();
+}
+
+function alternaGrande() {
+  const f = camTiradas[camGrande];
+  if (!f) return;
+  f.usar = !f.usar;
+  pintaTira();
+}
+
+function cierraGrande() {
+  camGrande = null;
+  el('cam-grande').hidden = true;
+  el('cam').classList.remove('con-grande');
+}
+
 function usaFotos() {
   cierraCamara(camTiradas.filter(f => f.usar).map(f => f.blob));
 }
 
 function cierraCamara(resultado) {
+  cierraGrande();
   paraCamara();
   el('cam').hidden = true;
   el('cam-aviso').hidden = true;

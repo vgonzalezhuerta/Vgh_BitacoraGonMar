@@ -147,6 +147,10 @@ Bloques principales, en orden dentro del `<script>`:
   otra aplicación que la de Chrome, así que el aviso mira `display-mode: standalone` y
   `permissions.query({name:'camera'})` y da los pasos que tocan, más el estado en crudo para diagnosticar.
   Siempre deja la salida de usar la galería con el mismo destino.
+  `abreGrande()` enseña una toma a pantalla completa, que es donde de verdad se decide —en una miniatura de
+  74 px no se ve quién salió con los ojos cerrados—, con flechas, contador y el botón de descartar o
+  recuperar. Pone la clase `con-grande` en `.cam`, que esconde la barra de arriba, la tira y la de abajo: sin
+  eso el botón de descartar caía justo encima de «Usar N» y el toque se lo llevaba ese.
 - **Carga de imágenes** — `loadMedia()` y `readPending()`. Lee de dos en dos con 3 reintentos:
   Android sirve los archivos de uno en uno y con más concurrencia caducan.
 - **Guardado** — `save()` (con debounce), `writeFile(name, blob, dir)`. Los JSON propios **nunca se escriben a pelo**: pasan por

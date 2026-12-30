@@ -207,9 +207,14 @@ ficha se avisa al terminar.
 Donde se añaden fotos hay dos botones: **🖼 Galería**, que abre el carrete de siempre, y **📷 Cámara**.
 
 La cámara se abre dentro de la app y se queda abierta: dispara todas las que quieras seguidas, sin que se
-cierre entre foto y foto. Según las haces van apareciendo abajo en una tira; **toca una para descartarla** —se
-queda atenuada con una ✕, y volver a tocarla la recupera—. Cuando acabes, **Usar N** guarda solo las que
-queden marcadas. El botón 🔄 de arriba cambia entre la cámara trasera y la delantera, y la ✕ cierra sin
+cierre entre foto y foto. Según las haces van apareciendo abajo en una tira.
+
+**Toca una miniatura y la verás a pantalla completa**, que es donde se decide si alguien salió con los ojos
+cerrados. Ahí puedes pasar de una a otra con las flechas y descartar o recuperar la que estés viendo. Si ya lo
+tienes claro sin mirarla, la **✕** de la esquina de la miniatura la descarta directamente, y se convierte en
+**↺** para recuperarla. Las descartadas se quedan atenuadas, nunca se borran hasta el final.
+
+Cuando acabes, **Usar N** guarda solo las que queden marcadas. El botón 🔄 de arriba cambia entre la cámara trasera y la delantera, y la ✕ cierra sin
 guardar nada, igual que el botón atrás del móvil.
 
 Lo que ves en pantalla es exactamente lo que se guarda: la vista no recorta.
