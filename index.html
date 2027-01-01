@@ -334,6 +334,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
 .mom-card{background:var(--paper);border:3px solid var(--line);border-radius:12px;padding:.9rem;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .mom-date{font-family:var(--display);font-size:1.15rem;color:var(--panel);line-height:1.2}
 .mom-text{font-size:.92rem;margin:.4rem 0;white-space:pre-wrap}
+.mom-donde{font-size:.8rem;color:#7a6a52;margin-top:.15rem}
 .mom-photos,.beer-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:.4rem;margin:.5rem 0}
 .mom-thumb,.beer-thumb{aspect-ratio:1;border-radius:8px;overflow:hidden;border:2px solid #d9c99f;background:#fff8ea}
 .mom-thumb img,.beer-thumb img{width:100%;height:100%;object-fit:cover;cursor:pointer}
@@ -1508,12 +1509,28 @@ async function showWorldMap() {
   el('score-bar').style.display = 'none';
 
   mundiViajes = tripHandles.filter(t => (t.resumen.puntos || []).length);
+  // los momentos sueltos no son un viaje, pero son sitios a los que se fue
+  try {
+    await loadMoments();
+    const sueltos = (M.moments || []).filter(m => m.lat != null);
+    if (sueltos.length) {
+      mundiViajes = mundiViajes.concat([{
+        folder: null, sueltos: true,
+        status: 'hecho',
+        resumen: { title: 'Momentos sueltos', subtitle: 'fuera de los viajes', theme: 'ciudad',
+          centro: { lat: +(sueltos.reduce((s, m) => s + m.lat, 0) / sueltos.length).toFixed(6),
+                    lng: +(sueltos.reduce((s, m) => s + m.lng, 0) / sueltos.length).toFixed(6) },
+          puntos: sueltos.slice(0, 80).map(m => ({ lat: m.lat, lng: m.lng, k: 'momento', ref: m.id,
+            t: m.place || (m.text || '').slice(0, 40) || 'Un momento' })) }
+      }]);
+    }
+  } catch (_) { /* sin momentos legibles, el mapamundi sigue con los viajes */ }
   const sitios = mundiViajes.reduce((n, t) => n + t.resumen.puntos.length, 0);
   const chip = (id, txt) => `<button class="${mundiModo === id ? 'on' : ''}" onclick="mundiCambia('${id}')">${txt}</button>`;
 
   el('app').innerHTML = `<div class="library">
     <div class="lib-title">Mapamundi</div>
-    <div class="lib-sub">${mundiViajes.length} viaje${mundiViajes.length === 1 ? '' : 's'} · ${sitios} sitio${sitios === 1 ? '' : 's'}</div>
+    <div class="lib-sub">${mundiViajes.filter(t => !t.sueltos).length} viaje${mundiViajes.filter(t => !t.sueltos).length === 1 ? '' : 's'} · ${sitios} sitio${sitios === 1 ? '' : 's'}</div>
     <div class="imp-chips" style="justify-content:center">
       ${chip('viajes', '📍 Un punto por viaje')}${chip('puntos', '✨ Todos los sitios')}
     </div>
@@ -1528,10 +1545,15 @@ async function showWorldMap() {
 
 function mundiCambia(modo) { mundiModo = modo; showWorldMap(); }
 
-function irAlPunto(ti, pi) {
+async function irAlPunto(ti, pi) {
   const t = mundiViajes[ti];
   if (!t) return;
   const p = pi == null ? null : (t.resumen.puntos || [])[pi];
+  if (t.sueltos) {
+    await showMoments();
+    if (p) setTimeout(() => vaAlMomento(p.ref), 250);
+    return;
+  }
   abreViaje(t.folder, p ? { k: p.k, ref: p.ref } : null);
 }
 
@@ -1840,11 +1862,18 @@ async function showMoments() {
   if (pantallaActual.v !== 'momentos') return;   // se cambió de pantalla mientras se leía
 
   const lista = M.moments.slice().sort((a, b) => (b.datetime || '').localeCompare(a.datetime || ''));
+  const conSitio = lista.some(m => m.lat != null);
+  momMapOn = false;
+  if (mapObj) { try { mapObj.remove(); } catch (_) {} mapObj = null; }
   const cuerpo = lista.length ? lista.map(m => {
     const gente = (m.people || []).map(p => `<span class="chip">${esc(p)}</span>`).join('');
     const fotos = (m.photos || []).map(f => `<div class="mom-thumb" id="mt-${esc(m.id)}-${esc(f)}"></div>`).join('');
-    return `<div class="mom-card">
+    const donde = m.place || (m.lat != null ? 'marcado en el mapa' : '');
+    return `<div class="mom-card" id="mc-${esc(m.id)}">
       <div class="mom-date">${esc(fmtDate(m.datetime))}</div>
+      ${donde ? `<div class="mom-donde">${m.lat != null
+        ? `<span class="beer-pin" onclick="vaAlMapaMomento('${esc(m.id)}')" title="Verlo en el mapa">📍 ${esc(donde)}</span>`
+        : `<span>📍 ${esc(donde)}</span>`}</div>` : ''}
       ${m.text ? `<div class="mom-text">${esc(m.text)}</div>` : ''}
       ${fotos ? `<div class="mom-photos">${fotos}</div>` : ''}
       ${gente ? `<div class="chips">${gente}</div>` : ''}
@@ -1861,7 +1890,10 @@ async function showMoments() {
     <div class="lib-sub">${M.moments.length} momento${M.moments.length === 1 ? '' : 's'} guardado${M.moments.length === 1 ? '' : 's'}</div>
     <button class="tb-btn primary big" onclick="newMoment()">✨ Nuevo momento</button>
     ${bannerConflictos(c => c.carpeta === 'Momentos')}
+    ${conSitio ? `<div class="panel"><div class="panel-label">🧭 Dónde fueron</div><div id="leaflet-map"></div>
+      <div class="map-hint">Toca un marcador para ir a su momento.</div></div>` : ''}
     <div class="mom-list">${cuerpo}</div></div>`;
+  if (conSitio) initMomentsMap(lista);
 
   for (const m of lista) for (const f of (m.photos || [])) {
     const box = el(`mt-${m.id}-${f}`);
@@ -1924,6 +1956,20 @@ function renderMomentForm(esNuevo) {
       <label class="fld">¿Qué pasó?
         <textarea id="mom-text" placeholder="Cuenta el momento: qué, dónde, por qué merece recordarse…">${esc(d.text || '')}</textarea></label>
 
+      <label class="fld">Sitio <span class="muted">(opcional)</span>
+        <input type="text" id="mom-place" placeholder="La heladería de la plaza" value="${esc(d.place || '')}"></label>
+
+      <div class="fld">Dónde fue
+        <div id="leaflet-map"></div>
+        <div class="map-hint">Toca el mapa para marcar el sitio, y arrastra el marcador para afinarlo.</div>
+        <div class="row">
+          <button class="tb-btn" onclick="locateMoment()">📍 Estoy aquí</button>
+          <button class="tb-btn" id="mom-clear-loc" onclick="clearMomentLoc()"
+            style="${d.lat != null ? '' : 'display:none'}">✕ Quitar el punto</button>
+          <span class="muted" id="mom-coords">${d.lat != null
+            ? esc(Number(d.lat).toFixed(5) + ', ' + Number(d.lng).toFixed(5)) : 'Sin punto en el mapa'}</span>
+        </div></div>
+
       <div class="fld">Personas
         <div class="chips" id="mom-people">${d.people.map(p =>
           `<span class="chip">${esc(p)}<button onclick="removePerson('${esc(p)}')" title="Quitar">✕</button></span>`).join('') || '<span class="muted">Nadie todavía</span>'}</div>
@@ -1946,10 +1992,13 @@ function renderMomentForm(esNuevo) {
       </div>
     </div></div>`;
   renderDraftPhotos();
+  initMomentFormMap();
 }
 
 function syncDraft() {
   if (!momDraft) return;
+  const pl = el('mom-place');
+  if (pl) momDraft.place = pl.value.trim();
   const dt = el('mom-dt'), tx = el('mom-text');
   if (dt && dt.value) momDraft.datetime = dt.value;
   if (tx) momDraft.text = tx.value;
@@ -2255,6 +2304,109 @@ async function saveMoment() {
   momDraft = null;
   await showMoments();
   if (ok) status('✓ Momento guardado');
+}
+
+/* ─── DÓNDE FUE UN MOMENTO ───────────────────────────────
+   Los momentos de un día ya guardaban sitio; los sueltos no. Mismo aparato que
+   en las cervezas: mapa propio en el formulario y otro en la lista.
+   ═══════════════════════════════════════════════════════ */
+let momFormMarker = null;
+let momMapOn = false;
+
+function initMomentsMap(lista) {
+  if (!conMapa(() => initMomentsMap(lista))) return;
+  if (mapObj) { try { mapObj.remove(); } catch (_) {} mapObj = null; }
+  const puntos = lista.filter(m => m.lat != null);
+  if (!puntos.length) return;
+  mapObj = L.map('leaflet-map', { center: [puntos[0].lat, puntos[0].lng], zoom: 11, zoomAnimation: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
+  momentLayer = L.layerGroup().addTo(mapObj);
+  momMapOn = true;
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--alt').trim() || '#1a6b9a';
+  puntos.forEach(m => {
+    L.marker([m.lat, m.lng], { icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
+      html: `<div style="background:${color};width:28px;height:28px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:14px">✨</div>` }) })
+      .bindPopup(`<div style="font-family:Lato,sans-serif;min-width:150px">
+        ${m.place ? `<div style="font-weight:900">${esc(m.place)}</div>` : ''}
+        <div style="font-size:.74rem;color:#777">${esc(fmtDate(m.datetime))}</div>
+        ${m.text ? `<div style="font-size:.82rem;margin-top:3px">${esc(m.text.slice(0, 120))}${m.text.length > 120 ? '…' : ''}</div>` : ''}
+        <button onclick="vaAlMomento('${esc(m.id)}')" style="margin-top:6px;font-size:.75rem">Ver el momento</button>
+      </div>`, { maxWidth: 240 }).addTo(momentLayer);
+  });
+  if (puntos.length > 1) mapObj.fitBounds(puntos.map(m => [m.lat, m.lng]), { padding: [30, 30], maxZoom: 14, animate: false });
+  setTimeout(() => { if (mapObj) mapObj.invalidateSize(); }, 300);
+}
+
+function vaAlMomento(id) {
+  const c = el('mc-' + id);
+  if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function vaAlMapaMomento(id) {
+  const m = (M.moments || []).find(x => x.id === id);
+  const caja = el('leaflet-map');
+  if (!m || m.lat == null || !mapObj || !caja) return;
+  mapObj.setView([m.lat, m.lng], 15, { animate: false });
+  caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function initMomentFormMap() {
+  if (!el('leaflet-map')) return;
+  if (!conMapa(initMomentFormMap)) return;
+  if (mapObj) { try { mapObj.remove(); } catch (_) {} mapObj = null; }
+  momMapOn = false; momFormMarker = null;
+  const d = momDraft;
+  if (!d) return;
+  const otros = (M.moments || []).filter(m => m.lat != null);
+  const centro = d.lat != null ? [d.lat, d.lng] : otros.length ? [otros[0].lat, otros[0].lng] : [40.4, -3.7];
+  mapObj = L.map('leaflet-map', { center: centro, zoom: d.lat != null ? 15 : otros.length ? 9 : 5, zoomAnimation: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
+  mapObj.on('click', e => ponPuntoMomento(e.latlng.lat, e.latlng.lng));
+  if (d.lat != null) ponPuntoMomento(d.lat, d.lng, true);
+  setTimeout(() => { if (mapObj) mapObj.invalidateSize(); }, 300);
+}
+
+function ponPuntoMomento(lat, lng, callado) {
+  if (!momDraft || !mapObj || typeof L === 'undefined') return;
+  momDraft.lat = +Number(lat).toFixed(6);
+  momDraft.lng = +Number(lng).toFixed(6);
+  if (momFormMarker) momFormMarker.setLatLng([momDraft.lat, momDraft.lng]);
+  else {
+    momFormMarker = L.marker([momDraft.lat, momDraft.lng], { draggable: true }).addTo(mapObj);
+    momFormMarker.on('dragend', () => {
+      const q = momFormMarker.getLatLng();
+      ponPuntoMomento(q.lat, q.lng, true);
+    });
+  }
+  pintaPuntoMomento();
+  if (!callado) status('✓ Sitio marcado');
+}
+
+function pintaPuntoMomento() {
+  const d = momDraft;
+  const txt = el('mom-coords');
+  if (txt) txt.textContent = d && d.lat != null
+    ? Number(d.lat).toFixed(5) + ', ' + Number(d.lng).toFixed(5) : 'Sin punto en el mapa';
+  const quitar = el('mom-clear-loc');
+  if (quitar) quitar.style.display = (d && d.lat != null) ? '' : 'none';
+}
+
+function locateMoment() {
+  syncDraft();
+  locate(momDraft, () => {
+    if (momDraft.lat != null) {
+      if (mapObj) mapObj.setView([momDraft.lat, momDraft.lng], 16, { animate: false });
+      ponPuntoMomento(momDraft.lat, momDraft.lng, true);
+    }
+  });
+}
+
+function clearMomentLoc() {
+  syncDraft();
+  delete momDraft.lat; delete momDraft.lng;
+  if (momFormMarker && mapObj) { try { mapObj.removeLayer(momFormMarker); } catch (_) {} }
+  momFormMarker = null;
+  pintaPuntoMomento();
 }
 
 async function deleteMoment(id) {

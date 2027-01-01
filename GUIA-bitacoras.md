@@ -114,8 +114,15 @@ pierde: pasa a la carpeta `.papelera`.
    `.jpg` en su carpeta.
 5. **Copia** descarga un ZIP del viaje completo. **PDF** abre el diálogo de impresión: elige *Guardar como PDF*.
 
-La pestaña **Momentos** guarda instantes sueltos fuera de los viajes: fecha y hora, reseña, fotos y quién
-estaba. Van a `Momentos/momentos.json`, que la app crea sola la primera vez.
+La pestaña **Momentos** guarda instantes sueltos fuera de los viajes: fecha y hora, reseña, fotos, quién
+estaba y **dónde fue**. Van a `Momentos/momentos.json`, que la app crea sola la primera vez.
+
+El sitio se pone de dos maneras, las mismas que dentro de un viaje: **📍 Estoy aquí** lo coge del GPS, y un
+toque en el mapa del formulario lo marca donde quieras (el marcador se arrastra para afinarlo). Además hay un
+campo de texto para ponerle nombre — «la heladería de la plaza»—, que es lo que se lee luego en la ficha.
+
+Los momentos con sitio salen en un mapa al principio de la pestaña, y también en el **🌍 Mapamundi** junto a
+los viajes, como un grupo aparte.
 
 ## Momentos y sitios fuera de la ruta
 

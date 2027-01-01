@@ -33,7 +33,7 @@ Carpeta raíz elegida por el usuario
 ├─ amsterdam-2027/
 │   └─ bitacora.json
 ├─ Momentos/
-│   ├─ momentos.json      { people: [], moments: [] }
+│   ├─ momentos.json      { people: [], moments: [] }; cada momento puede llevar place, lat y lng
 │   └─ momento_*.jpg
 └─ Cervezas/
     ├─ cervezas.json      { schemaVersion, beers: [] }
@@ -86,7 +86,11 @@ Bloques principales, en orden dentro del `<script>`:
   llamando a `alPintar` con cada viaje que encuentra. Por eso las tarjetas se dibujan desde `t.resumen` y no
   desde `t.data`, que puede no estar todavía: `abreViaje(carpeta)` lee ese `bitacora.json` en el momento de
   abrirlo. Las tarjetas llevan la carpeta y no un índice, porque mientras se escanea la lista se reordena.
-- **Biblioteca y momentos** — `showLibrary()`, `showMoments()`, formulario de momentos.
+- **Biblioteca y momentos** — `showLibrary()`, `showMoments()`, formulario de momentos. Un momento suelto
+  guarda, además de fecha, texto, gente y fotos, un `place` de texto y un punto opcional `lat`/`lng`:
+  `initMomentFormMap()` deja marcarlo tocando el mapa o arrastrando el marcador, `locateMoment()` lo coge del
+  GPS y `initMomentsMap()` pinta en la pestaña los que lo tengan. Mismo aparato que en las cervezas y en los
+  momentos de un día, que ya lo tenían.
 - **Estado del viaje** — `GRUPOS`, `ORDEN`, `ETIQUETA`, `ALIAS`, `tripStatus()`, `barraEstado()`,
   `cambiaEstado()`. Cuatro estados: propuesto, en curso, realizado y **descartado**, que es el único que las
   fechas no deducen nunca (un viaje que no se hizo las conserva igual, así que saldría como realizado). La
@@ -98,7 +102,8 @@ Bloques principales, en orden dentro del `<script>`:
   puntos van en `resumen.puntos` (paradas con `map`, tarjetas con `lat`, momentos con `lat`), tope de 80 por
   viaje para que el índice no engorde. `irAlPunto()` trabaja sobre `mundiViajes`, una copia congelada, porque el
   escaneo de fondo reordena `tripHandles` mientras el mapa está abierto; `abreViaje(carpeta, destino)` salta al
-  día o a la tarjeta después de abrir.
+  día o a la tarjeta después de abrir. Los momentos sueltos no son un viaje, así que entran como una entrada
+  postiza con `sueltos: true`, y `irAlPunto()` los lleva a su pestaña en vez de abrir una carpeta.
 - **Caché de miniaturas** — `cacheInit()` detecta si hay IndexedDB (solo por `https`) o cae a
   `localStorage` (necesario en `file://`). `thumbSize()` y `thumbQuality()` aprietan más en localStorage.
 - **Render del viaje** — `renderTrip()`, `dayCard()`, `scoreboard()`.
