@@ -121,8 +121,26 @@ El sitio se pone de dos maneras, las mismas que dentro de un viaje: **📍 Estoy
 toque en el mapa del formulario lo marca donde quieras (el marcador se arrastra para afinarlo). Además hay un
 campo de texto para ponerle nombre — «la heladería de la plaza»—, que es lo que se lee luego en la ficha.
 
-Los momentos con sitio salen en un mapa al principio de la pestaña, y también en el **🌍 Mapamundi** junto a
-los viajes, como un grupo aparte.
+Los momentos con sitio salen en un mapa al principio de la pestaña, y también en el **🌍 Mapa**.
+
+## El mapa
+
+La pestaña **🌍 Mapa** reúne todo lo que tiene coordenadas, venga de donde venga: viajes, momentos sueltos y
+cervezas. Ya no cuelga de los viajes, es una pestaña como las demás.
+
+Arriba hay tres botones, uno por fuente, con cuántos sitios aporta cada una. Se encienden y se apagan sueltos,
+así que puedes ver solo las cervezas, o los momentos y los viajes sin ellas.
+
+Los **viajes** se enseñan de dos maneras: **un punto por viaje**, en el centro de todo lo que visitaste, o
+**todos sus sitios**, con cada parada, tarjeta y momento del día por separado. Los momentos sueltos y las
+cervezas van siempre uno a uno.
+
+Debajo hay un **buscador** —por nombre, sitio, ciudad, país o lo que escribieras en la reseña— y un botón
+**📅 Fechas** para acotar un periodo. Los filtros se combinan: «cervezas de 2024 en Bélgica» son dos toques y
+una palabra. **✕ Quitar filtros** lo devuelve todo.
+
+Al tocar un marcador sale su ficha y un botón que te lleva ahí: al viaje por el día o la tarjeta que sea, al
+momento o a la cerveza.
 
 ## Momentos y sitios fuera de la ruta
 

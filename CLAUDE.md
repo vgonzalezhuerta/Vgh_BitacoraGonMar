@@ -97,13 +97,20 @@ Bloques principales, en orden dentro del `<script>`:
   barra sale arriba de todo en el viaje y escribe `trip.status`; **↺ Automático** borra el campo y devuelve el
   mando a las fechas. Al cambiarlo hay que poner al día `t.status`, `t.resumen`, el orden y el índice de
   IndexedDB: la biblioteca no relee el `bitacora.json`, así que si no, la tarjeta se queda en el grupo viejo.
-- **Mapamundi** — `showWorldMap()`, `initWorldMap()`: todos los viajes en un mapa, con un punto por viaje (el
-  centro de sus sitios) o todos los sitios sueltos. Se pinta del índice, sin abrir ningún `bitacora.json`: los
-  puntos van en `resumen.puntos` (paradas con `map`, tarjetas con `lat`, momentos con `lat`), tope de 80 por
-  viaje para que el índice no engorde. `irAlPunto()` trabaja sobre `mundiViajes`, una copia congelada, porque el
-  escaneo de fondo reordena `tripHandles` mientras el mapa está abierto; `abreViaje(carpeta, destino)` salta al
-  día o a la tarjeta después de abrir. Los momentos sueltos no son un viaje, así que entran como una entrada
-  postiza con `sueltos: true`, y `irAlPunto()` los lleva a su pestaña en vez de abrir una carpeta.
+- **Mapamundi** — `showWorldMap()`, `cargaMundi()`, `mundiFiltra()`, `pintaMundi()`, `irAPunto()`. **Es una
+  pestaña más, no una pantalla de los viajes**: enseña las tres fuentes que tienen coordenadas —viajes,
+  momentos sueltos y cervezas— y cada una es una capa que se apaga por separado. Los viajes salen agrupados
+  (un punto en el centro de sus sitios) o desplegados en todos sus sitios; los momentos y las cervezas van
+  **siempre uno a uno**, que es lo que se espera de ellos.
+  `cargaMundi()` lee una vez por visita: los viajes del índice (sin abrir ningún `bitacora.json`, los puntos
+  van en `resumen.puntos` con su fecha `f`, tope de 80 por viaje) y `momentos.json` y `cervezas.json` enteros.
+  Si alguno no se deja leer, el mapa sigue con el resto. La copia que queda en `mundiFuentes` congela los
+  viajes, porque el escaneo de fondo reordena `tripHandles` mientras el mapa está abierto.
+  Los filtros —capas, modo, texto y rango de fechas— **nunca rehacen el mapa**: `pintaMundi()` vacía la capa de
+  marcadores y la vuelve a llenar. Recrearlo perdía el zoom y la posición en cada toque, que era lo que hacía
+  incómodo el selector de modo. Por lo mismo, teclear en el buscador no repinta la barra de filtros (se perdería
+  el foco), así que nada de esa barra puede depender del texto escrito.
+  `mundiLista` guarda lo que se está enseñando y los globos llaman a `irAPunto(i)` sobre esa posición.
 - **Caché de miniaturas** — `cacheInit()` detecta si hay IndexedDB (solo por `https`) o cae a
   `localStorage` (necesario en `file://`). `thumbSize()` y `thumbQuality()` aprietan más en localStorage.
 - **Render del viaje** — `renderTrip()`, `dayCard()`, `scoreboard()`.

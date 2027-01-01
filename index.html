@@ -248,7 +248,11 @@ textarea:focus{outline:none;border-color:var(--accent)}
   font-weight:400;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 /* mientras se espera el toque en el mapa */
 #leaflet-map.picking{outline:3px solid var(--accent);cursor:crosshair}
-#leaflet-map.mundi{height:min(68vh,560px)}
+#leaflet-map.mundi{height:min(62vh,520px)}
+.mundi-busca{width:100%;border:2px solid #d9c99f;border-radius:8px;padding:.45rem;background:#fffdf7;
+  font-size:.9rem;margin:.2rem 0 .1rem}
+.mundi-fecha{display:flex;align-items:center;gap:.35rem;font-size:.78rem;color:var(--panel);font-weight:700}
+.mundi-fecha input{border:2px solid #d9c99f;border-radius:8px;padding:.3rem;background:#fffdf7;font-size:.82rem}
 
 /* ───── TRASTIENDA ───── */
 .log-aviso{background:#00000012;border-left:3px solid var(--line);padding:.6rem .9rem;border-radius:0 6px 6px 0;
@@ -764,13 +768,16 @@ function resumenViaje(data, folder) {
   // Los sitios del viaje viajan en el resumen: el mapamundi se pinta del índice,
   // sin abrir un solo bitacora.json.
   days.forEach((d, i) => {
-    if (d.map && d.map.lat != null) r.puntos.push({ lat: d.map.lat, lng: d.map.lng, k: 'dia', ref: i, t: d.title || ('Día ' + (i + 1)) });
+    if (d.map && d.map.lat != null) r.puntos.push({ lat: d.map.lat, lng: d.map.lng, k: 'dia', ref: i,
+      t: d.title || ('Día ' + (i + 1)), f: r.startDate });
   });
   (data.entries || []).forEach(e => {
-    if (e.lat != null) r.puntos.push({ lat: e.lat, lng: e.lng, k: 'tarjeta', ref: e.id, t: e.title || 'Una tarjeta' });
+    if (e.lat != null) r.puntos.push({ lat: e.lat, lng: e.lng, k: 'tarjeta', ref: e.id,
+      t: e.title || 'Una tarjeta', f: e.date || r.startDate });
   });
   Object.entries(data.moments || {}).forEach(([día, lista]) => (lista || []).forEach(m => {
-    if (m.lat != null) r.puntos.push({ lat: m.lat, lng: m.lng, k: 'momento', ref: +día, t: m.place || (m.text || '').slice(0, 40) || 'Un momento' });
+    if (m.lat != null) r.puntos.push({ lat: m.lat, lng: m.lng, k: 'momento', ref: +día,
+      t: m.place || (m.text || '').slice(0, 40) || 'Un momento', f: (m.datetime || '').slice(0, 10) || r.startDate });
   }));
   if (r.puntos.length > 80) r.puntos = r.puntos.slice(0, 80);   // el índice no debe engordar
   if (r.puntos.length) {
@@ -790,7 +797,7 @@ function resumenViaje(data, folder) {
   return r;
 }
 
-const claveIndice = () => 'indice2:' + ((rootHandle || dormida || {}).name || '');
+const claveIndice = () => 'indice3:' + ((rootHandle || dormida || {}).name || '');
 const ordenaViajes = lista => lista.sort((a, b) => {
   if (ORDEN[a.status] !== ORDEN[b.status]) return ORDEN[a.status] - ORDEN[b.status];
   const da = a.resumen.startDate, db = b.resumen.startDate;
@@ -1493,11 +1500,21 @@ async function separaViaje() {
   } catch (e) { status('No se pudo separar: ' + e.message + '. Tu bitácora sigue como estaba.', true); }
 }
 
-/* ─── PANTALLA: MAPAMUNDI ─── */
-// Todos los viajes en un mapa. Se pinta del índice, así que no abre ningún
-// bitacora.json: los sitios ya vienen en el resumen de cada viaje.
-let mundiViajes = [];        // copia congelada: el escaneo de fondo reordena tripHandles
-let mundiModo = 'viajes';    // 'viajes' = un punto por viaje · 'puntos' = todos
+/* ─── PANTALLA: MAPAMUNDI ─────────────────────────────────
+   Todo lo que tiene coordenadas, en un mapa: viajes, momentos sueltos y
+   cervezas. No cuelga de los viajes, es una pestaña más.
+   Los filtros nunca rehacen el mapa, solo la capa de marcadores: recrearlo
+   perdía el zoom y la posición en cada toque.
+   ═══════════════════════════════════════════════════════ */
+let mundiFuentes = null;   // lo leído del disco, una vez por visita
+let mundiLista = [];       // los puntos que se están enseñando, para los globos
+let mundiCapa = null;
+const mundiF = { viajes: true, momentos: true, cervezas: true,
+  modo: 'juntos',          // 'juntos' = un punto por viaje · 'sueltos' = todos sus sitios
+  texto: '', desde: '', hasta: '', verFechas: false };
+
+const ICONO_PUNTO = { dia: '📍', tarjeta: '📸', momento: '✨' };
+const COLOR_FUENTE = { momento: '#1a6b9a', cerveza: '#d4a017' };
 
 async function showWorldMap() {
   if (!rootHandle && !await reconecta()) { showLibrary(); return; }
@@ -1505,102 +1522,185 @@ async function showWorldMap() {
   marcaPantalla({ v: 'mundi' });
   applyTheme('crucero');
   el('btn-pdf').style.display = el('btn-zip').style.display = el('btn-recuerdo').style.display = el('btn-log').style.display = 'none';
-  el('btn-library').style.display = '';
+  el('btn-library').style.display = 'none';
   el('score-bar').style.display = 'none';
-
-  mundiViajes = tripHandles.filter(t => (t.resumen.puntos || []).length);
-  // los momentos sueltos no son un viaje, pero son sitios a los que se fue
-  try {
-    await loadMoments();
-    const sueltos = (M.moments || []).filter(m => m.lat != null);
-    if (sueltos.length) {
-      mundiViajes = mundiViajes.concat([{
-        folder: null, sueltos: true,
-        status: 'hecho',
-        resumen: { title: 'Momentos sueltos', subtitle: 'fuera de los viajes', theme: 'ciudad',
-          centro: { lat: +(sueltos.reduce((s, m) => s + m.lat, 0) / sueltos.length).toFixed(6),
-                    lng: +(sueltos.reduce((s, m) => s + m.lng, 0) / sueltos.length).toFixed(6) },
-          puntos: sueltos.slice(0, 80).map(m => ({ lat: m.lat, lng: m.lng, k: 'momento', ref: m.id,
-            t: m.place || (m.text || '').slice(0, 40) || 'Un momento' })) }
-      }]);
-    }
-  } catch (_) { /* sin momentos legibles, el mapamundi sigue con los viajes */ }
-  const sitios = mundiViajes.reduce((n, t) => n + t.resumen.puntos.length, 0);
-  const chip = (id, txt) => `<button class="${mundiModo === id ? 'on' : ''}" onclick="mundiCambia('${id}')">${txt}</button>`;
+  if (mapObj) { try { mapObj.remove(); } catch (_) {} mapObj = null; }
+  beerMapOn = false; momMapOn = false;
 
   el('app').innerHTML = `<div class="library">
-    <div class="lib-title">Mapamundi</div>
-    <div class="lib-sub">${mundiViajes.filter(t => !t.sueltos).length} viaje${mundiViajes.filter(t => !t.sueltos).length === 1 ? '' : 's'} · ${sitios} sitio${sitios === 1 ? '' : 's'}</div>
-    <div class="imp-chips" style="justify-content:center">
-      ${chip('viajes', '📍 Un punto por viaje')}${chip('puntos', '✨ Todos los sitios')}
-    </div>
-    ${sitios ? `<div class="panel"><div id="leaflet-map" class="mundi"></div>
-      <div class="map-hint">Toca un marcador para abrir su viaje.</div></div>`
-      : `<div class="lib-empty"><h2>Todavía no hay nada que colocar</h2>
-          <p>Los viajes salen aquí en cuanto alguno tenga paradas con mapa, tarjetas con sitio o momentos con ubicación.</p></div>`}
-    <button class="tb-btn" onclick="showLibrary()">← Volver a mis viajes</button></div>`;
+    <div class="lib-title">Bitácoras</div>
+    ${tabs('mundi')}
+    <div class="lib-sub" id="mundi-cuenta">Reuniendo los sitios…</div>
+    <div class="panel" id="mundi-filtros"></div>
+    <div class="panel"><div id="leaflet-map" class="mundi"></div>
+      <div class="map-hint">Toca un marcador para ir a su ficha.</div></div>
+    <div id="mundi-vacio"></div></div>`;
 
-  if (sitios) initWorldMap();
+  await cargaMundi();
+  if (pantallaActual.v !== 'mundi') return;   // se cambió de pantalla mientras se leía
+  pintaFiltrosMundi();
+  initWorldMap();
 }
 
-function mundiCambia(modo) { mundiModo = modo; showWorldMap(); }
+// Los viajes ya están en el índice; los momentos y las cervezas son un archivo
+// cada uno. Si alguno no se puede leer, el mapa sigue con lo demás.
+async function cargaMundi() {
+  mundiFuentes = { viajes: tripHandles.filter(t => (t.resumen.puntos || []).length), momentos: [], cervezas: [] };
+  try { await loadMoments(); mundiFuentes.momentos = (M.moments || []).filter(m => m.lat != null); }
+  catch (_) { status('Los momentos no se pudieron leer para el mapa', true); }
+  try { await loadBeers(); mundiFuentes.cervezas = (B.beers || []).filter(b => b.lat != null); }
+  catch (_) { status('Las cervezas no se pudieron leer para el mapa', true); }
+}
 
-async function irAlPunto(ti, pi) {
-  const t = mundiViajes[ti];
-  if (!t) return;
-  const p = pi == null ? null : (t.resumen.puntos || [])[pi];
-  if (t.sueltos) {
-    await showMoments();
-    if (p) setTimeout(() => vaAlMomento(p.ref), 250);
-    return;
+const mundiEnFecha = f => {
+  const d = (f || '').slice(0, 10);
+  if (mundiF.desde && (!d || d < mundiF.desde)) return false;
+  if (mundiF.hasta && (!d || d > mundiF.hasta)) return false;
+  return true;
+};
+
+// Reúne los puntos que pasan los filtros. Los momentos y las cervezas van
+// siempre uno a uno; solo los viajes se pueden agrupar.
+function mundiFiltra() {
+  const q = sinTildes(mundiF.texto).trim();
+  const casa = (...partes) => !q || sinTildes(partes.filter(Boolean).join(' ')).includes(q);
+  const out = [];
+
+  if (mundiF.viajes) {
+    mundiFuentes.viajes.forEach(t => {
+      const r = t.resumen, th = THEMES[r.theme] || THEMES.crucero;
+      const suyos = r.puntos.filter(p => mundiEnFecha(p.f) && casa(p.t, r.title, r.subtitle));
+      if (!suyos.length) return;
+      if (mundiF.modo === 'juntos') {
+        out.push({ lat: +(suyos.reduce((s, p) => s + p.lat, 0) / suyos.length).toFixed(6),
+          lng: +(suyos.reduce((s, p) => s + p.lng, 0) / suyos.length).toFixed(6),
+          fuente: 'viaje', icono: th.icon, color: th.vars['--accent'], tam: 34,
+          t: r.title, sub: `${suyos.length} sitio${suyos.length === 1 ? '' : 's'}`, folder: t.folder });
+      } else {
+        suyos.forEach(p => out.push({ lat: p.lat, lng: p.lng, fuente: 'viaje',
+          icono: ICONO_PUNTO[p.k] || '📍', color: th.vars['--accent'], tam: 26,
+          t: p.t, sub: r.title, folder: t.folder, destino: { k: p.k, ref: p.ref } }));
+      }
+    });
   }
-  abreViaje(t.folder, p ? { k: p.k, ref: p.ref } : null);
+
+  if (mundiF.momentos) {
+    mundiFuentes.momentos.forEach(m => {
+      if (!mundiEnFecha(m.datetime) || !casa(m.place, m.text)) return;
+      out.push({ lat: m.lat, lng: m.lng, fuente: 'momento', icono: '✨', color: COLOR_FUENTE.momento, tam: 26,
+        t: m.place || (m.text || '').slice(0, 40) || 'Un momento', sub: fmtDate(m.datetime), momento: m.id });
+    });
+  }
+
+  if (mundiF.cervezas) {
+    mundiFuentes.cervezas.forEach(b => {
+      if (!mundiEnFecha(b.datetime) || !casa(b.name, b.place, b.city, b.country, b.style, b.notes)) return;
+      out.push({ lat: b.lat, lng: b.lng, fuente: 'cerveza', icono: '🍺', color: COLOR_FUENTE.cerveza, tam: 26,
+        t: b.name, sub: [b.place, b.city, b.country].filter(Boolean).join(', '), cerveza: b.id });
+    });
+  }
+  return out;
 }
 
-const ICONO_PUNTO = { dia: '📍', tarjeta: '📸', momento: '✨' };
+function pintaFiltrosMundi() {
+  const conFecha = !!(mundiF.desde || mundiF.hasta);
+  const n = { viajes: mundiFuentes.viajes.reduce((s, t) => s + t.resumen.puntos.length, 0),
+    momentos: mundiFuentes.momentos.length, cervezas: mundiFuentes.cervezas.length };
+  const capa = (k, txt) => `<button class="${mundiF[k] ? 'on' : ''}" onclick="mundiCapaToggle('${k}')">${txt} · ${n[k]}</button>`;
+  const modo = (k, txt) => `<button class="${mundiF.modo === k ? 'on' : ''}" onclick="mundiSetModo('${k}')">${txt}</button>`;
+  el('mundi-filtros').innerHTML = `
+    <div class="imp-chips">${capa('viajes', '🧭 Viajes')}${capa('momentos', '✨ Momentos')}${capa('cervezas', '🍺 Cervezas')}</div>
+    ${mundiF.viajes ? `<div class="imp-chips">${modo('juntos', 'Un punto por viaje')}${modo('sueltos', 'Todos sus sitios')}</div>` : ''}
+    <input type="search" class="mundi-busca" id="mundi-q" placeholder="Buscar por nombre, sitio, país…"
+      value="${esc(mundiF.texto)}" oninput="mundiBusca(this.value)">
+    <div class="imp-chips" style="margin-bottom:0">
+      <button class="${conFecha ? 'on' : ''}" onclick="mundiVerFechas()">📅 ${conFecha
+        ? esc((mundiF.desde || '…') + ' → ' + (mundiF.hasta || '…')) : 'Fechas'}</button>
+      <button onclick="mundiLimpia()">✕ Quitar filtros</button>
+    </div>
+    ${mundiF.verFechas || conFecha ? `<div class="row">
+      <label class="mundi-fecha">Desde <input type="date" value="${esc(mundiF.desde)}" onchange="mundiFecha('desde', this.value)"></label>
+      <label class="mundi-fecha">Hasta <input type="date" value="${esc(mundiF.hasta)}" onchange="mundiFecha('hasta', this.value)"></label>
+    </div>` : ''}`;
+}
+
+function mundiCapaToggle(k) { mundiF[k] = !mundiF[k]; pintaFiltrosMundi(); pintaMundi(true); }
+function mundiSetModo(m) { mundiF.modo = m; pintaFiltrosMundi(); pintaMundi(true); }
+function mundiFecha(cual, v) { mundiF[cual] = v; pintaFiltrosMundi(); pintaMundi(true); }
+function mundiVerFechas() { mundiF.verFechas = !mundiF.verFechas; pintaFiltrosMundi(); }
+function mundiLimpia() {
+  Object.assign(mundiF, { viajes: true, momentos: true, cervezas: true, texto: '', desde: '', hasta: '', verFechas: false });
+  pintaFiltrosMundi(); pintaMundi(true);
+}
+
+let mundiTecla = null;
+function mundiBusca(v) {
+  mundiF.texto = v;
+  clearTimeout(mundiTecla);
+  mundiTecla = setTimeout(() => pintaMundi(true), 250);
+}
 
 function initWorldMap() {
   if (!conMapa(initWorldMap)) return;
   if (mapObj) { try { mapObj.remove(); } catch (_) {} mapObj = null; }
-  beerMapOn = false;
   mapObj = L.map('leaflet-map', { center: [20, 0], zoom: 2, zoomAnimation: false, worldCopyJump: true });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
-  momentLayer = L.layerGroup().addTo(mapObj);
+  mundiCapa = L.layerGroup().addTo(mapObj);
+  pintaMundi(true);
+  setTimeout(() => { if (mapObj) mapObj.invalidateSize(); }, 300);
+}
 
-  const todos = [];
-  mundiViajes.forEach((t, ti) => {
-    const r = t.resumen, th = THEMES[r.theme] || THEMES.crucero;
-    const color = th.vars['--accent'];
-    const bola = (tam, dentro) => L.divIcon({ className: '', iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2],
-      html: `<div style="background:${color};width:${tam}px;height:${tam}px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:${Math.round(tam / 2)}px">${dentro}</div>` });
+function pintaMundi(encajar) {
+  if (!mapObj || !mundiCapa || typeof L === 'undefined') return;
+  mundiCapa.clearLayers();
+  mundiLista = mundiFiltra();
 
-    if (mundiModo === 'viajes') {
-      if (!r.centro) return;
-      todos.push([r.centro.lat, r.centro.lng]);
-      L.marker([r.centro.lat, r.centro.lng], { icon: bola(34, th.icon) })
-        .bindPopup(`<div style="font-family:Lato,sans-serif;min-width:160px">
-          <div style="font-weight:900">${esc(r.title)}</div>
-          ${r.subtitle ? `<div style="font-size:.76rem;color:#777">${esc(r.subtitle)}</div>` : ''}
-          <div style="font-size:.74rem;color:#777">${r.puntos.length} sitio${r.puntos.length === 1 ? '' : 's'}</div>
-          <button onclick="irAlPunto(${ti})" style="margin-top:6px;font-size:.75rem">Abrir el viaje</button>
-        </div>`, { maxWidth: 240 }).addTo(momentLayer);
-      return;
-    }
-
-    r.puntos.forEach((p, pi) => {
-      todos.push([p.lat, p.lng]);
-      L.marker([p.lat, p.lng], { icon: bola(26, ICONO_PUNTO[p.k] || '📍') })
-        .bindPopup(`<div style="font-family:Lato,sans-serif;min-width:160px">
-          <div style="font-weight:900">${esc(p.t)}</div>
-          <div style="font-size:.74rem;color:#777">${esc(r.title)}</div>
-          <button onclick="irAlPunto(${ti}, ${pi})" style="margin-top:6px;font-size:.75rem">Ir ahí</button>
-        </div>`, { maxWidth: 240 }).addTo(momentLayer);
-    });
+  mundiLista.forEach((p, i) => {
+    const icono = L.divIcon({ className: '', iconSize: [p.tam, p.tam], iconAnchor: [p.tam / 2, p.tam / 2],
+      html: `<div style="background:${p.color};width:${p.tam}px;height:${p.tam}px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:${Math.round(p.tam / 2)}px">${p.icono}</div>` });
+    L.marker([p.lat, p.lng], { icon: icono })
+      .bindPopup(`<div style="font-family:Lato,sans-serif;min-width:160px">
+        <div style="font-weight:900">${esc(p.t)}</div>
+        ${p.sub ? `<div style="font-size:.76rem;color:#777">${esc(p.sub)}</div>` : ''}
+        <button onclick="irAPunto(${i})" style="margin-top:6px;font-size:.75rem">Ir ahí</button>
+      </div>`, { maxWidth: 240 }).addTo(mundiCapa);
   });
 
-  if (todos.length > 1) mapObj.fitBounds(todos, { padding: [30, 30], maxZoom: 12, animate: false });
-  else if (todos.length) mapObj.setView(todos[0], 9, { animate: false });
-  setTimeout(() => { if (mapObj) mapObj.invalidateSize(); }, 300);
+  const cuenta = el('mundi-cuenta');
+  if (cuenta) {
+    const porFuente = f => mundiLista.filter(p => p.fuente === f).length;
+    cuenta.textContent = mundiLista.length
+      ? `${mundiLista.length} punto${mundiLista.length === 1 ? '' : 's'} · ` +
+        [['viaje', 'de viajes'], ['momento', 'momentos'], ['cerveza', 'cervezas']]
+          .map(([f, txt]) => porFuente(f) ? `${porFuente(f)} ${txt}` : '').filter(Boolean).join(' · ')
+      : 'Ningún sitio con estos filtros';
+  }
+  const vacio = el('mundi-vacio');
+  if (vacio) vacio.innerHTML = mundiLista.length ? ''
+    : `<div class="lib-empty"><h2>Nada que colocar</h2>
+        <p>Prueba a quitar filtros, o marca sitios en tus viajes, momentos y cervezas.</p></div>`;
+
+  if (encajar && mundiLista.length) {
+    const caja = mundiLista.map(p => [p.lat, p.lng]);
+    if (caja.length > 1) mapObj.fitBounds(caja, { padding: [30, 30], maxZoom: 13, animate: false });
+    else mapObj.setView(caja[0], 11, { animate: false });
+  }
+}
+
+async function irAPunto(i) {
+  const p = mundiLista[i];
+  if (!p) return;
+  if (p.fuente === 'momento') {
+    await showMoments();
+    setTimeout(() => vaAlMomento(p.momento), 250);
+    return;
+  }
+  if (p.fuente === 'cerveza') {
+    await showBeers();
+    setTimeout(() => goToBeer(p.cerveza), 250);
+    return;
+  }
+  abreViaje(p.folder, p.destino || null);
 }
 
 /* ─── PANTALLA: BIBLIOTECA ─── */
@@ -1714,7 +1814,6 @@ async function showLibrary() {
     <div class="lib-sub">${tripHandles.length} viaje${tripHandles.length > 1 ? 's' : ''} en ${esc(carpeta.name)}${dormida ? ' · última lectura: toca donde quieras y acepta el permiso para ponerla al día' : ''}${escaneando ? ' · buscando…' : ''} · <a href="#" onclick="refreshLibrary();return false" style="color:#a8cce0">actualizar</a></div>
     <div class="row" style="justify-content:center;margin-bottom:1.2rem">
       ${dormida ? '' : '<button class="tb-btn primary" onclick="newAlbumTrip()">🏖️ Nuevo viaje de vacaciones</button>'}
-      ${tripHandles.some(t => (t.resumen.puntos || []).length) ? '<button class="tb-btn" onclick="showWorldMap()">🌍 Mapamundi</button>' : ''}
     </div>
     ${bannerConflictos(c => c.carpeta !== 'Momentos' && c.carpeta !== 'Cervezas')}
     ${grupos}</div>`;
@@ -1826,9 +1925,9 @@ let momDraft = null;    // momento en edición
 let momUrls = {};       // archivo -> objectURL de su miniatura
 
 function tabs(active) {
-  const abre = { viajes: 'showLibrary()', momentos: 'showMoments()', cervezas: 'showBeers()' };
+  const abre = { viajes: 'showLibrary()', momentos: 'showMoments()', cervezas: 'showBeers()', mundi: 'showWorldMap()' };
   const t = (id, icon, label) => `<button class="tab ${active === id ? 'on' : ''}" onclick="${abre[id]}">${icon} ${label}</button>`;
-  return `<div class="tabs">${t('viajes', '🧭', 'Viajes')}${t('momentos', '✨', 'Momentos')}${t('cervezas', '🍺', 'Cervezas')}</div>`;
+  return `<div class="tabs">${t('viajes', '🧭', 'Viajes')}${t('momentos', '✨', 'Momentos')}${t('cervezas', '🍺', 'Cervezas')}${t('mundi', '🌍', 'Mapa')}</div>`;
 }
 
 async function loadMoments() {
